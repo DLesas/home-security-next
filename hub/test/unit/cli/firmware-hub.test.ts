@@ -93,6 +93,16 @@ function stored(): readonly string[] {
   return existsSync(storeFolder(dataDir)) ? readdirSync(storeFolder(dataDir)).toSorted() : [];
 }
 
+/**
+ * The uploads folder once the hub has cleared it. An upload's file is removed off the loop
+ * (`uploads.ts`), so it can outlast the command's reply by a moment: waited for, two seconds at most.
+ */
+async function uploadsLeft(): Promise<readonly string[]> {
+  const folder = join(dataDir, "uploads");
+  for (let i = 0; i < 200 && readdirSync(folder).length > 0; i++) await Bun.sleep(10);
+  return readdirSync(folder);
+}
+
 describe("on a real hub", () => {
   test("firmware list on an empty store", async () => {
     const run = await hsn("firmware list");
@@ -124,14 +134,14 @@ describe("on a real hub", () => {
     expect(declined.code).toBe(ExitCode.Refused);
     answer = "y";
     expect(stored()).toEqual([imageFileName(sha256(payload))]);
-    expect(readdirSync(join(dataDir, "uploads"))).toEqual([]);
+    expect(await uploadsLeft()).toEqual([]);
   }, 20_000);
 
   test("firmware add --own: an own build, marked as one", async () => {
     const run = await hsn(`firmware add ${join(base, "own.bin")} --own --version 2.0.0`);
     expect(run.code).toBe(ExitCode.Ok);
     expect(run.out.at(-1)).toMatch(/^added image 2: 2\.0\.0, own build \(not the publisher's\)/u);
-    expect(readdirSync(join(dataDir, "uploads"))).toEqual([]);
+    expect(await uploadsLeft()).toEqual([]);
     const json = await hsn("--json firmware list");
     const listed = JSON.parse(json.out[0] ?? "{}") as {
       images: { id: number; kind: string; version: string }[];
