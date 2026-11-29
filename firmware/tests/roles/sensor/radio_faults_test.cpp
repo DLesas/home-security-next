@@ -173,6 +173,24 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a sensor report uses the receive timer alone, so an idle channel cannot cause periodic "
+    "radio restarts inside its reply window") {
+  Hand hand;
+  started(hand, false);
+  hand.door(true, at_ms(10000));
+  const Instant sent = at_ms(10065);
+  hand.send(at_ms(10003), sent);
+
+  const auto receives = hand.board.radio.calls_of(RadioCall::Kind::receive);
+  REQUIRE(receives.size() == 2);
+  const auto& receive = receives.back();
+  CHECK(receive.at == sent);
+  CHECK(receive.rx.timeout == device::microseconds(1504096));
+  CHECK(receive.rx.stop == device::RxStop::preamble);
+  CHECK(receive.rx.symbol_timeout == 0);
+}
+
+TEST_CASE(
     "fault: a radio fault during the hub's countdown: continuous listening starts again, "
     "and the disarmed notice is still heard") {
   Hand hand;

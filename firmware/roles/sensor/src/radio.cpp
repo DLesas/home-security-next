@@ -209,14 +209,13 @@ void SensorRole::listen(device::Duration timeout, device::Instant now) {
   device::RxParams params;
   params.channel.frequency_hz = device::kReplyFrequencyHz;
   params.channel.data_rate = listen_rate();
-  // A packet that starts by the window's end needs the confirmation symbols to be detected
-  // (hardware notes section 3): the receive runs that much longer.
+  // Allow the modem time to detect a preamble that starts at the window's end. Use only the
+  // receive timer: a symbol timeout can end an empty receive and restarting it costs a TCXO wake.
   params.timeout = timeout.us == 0
                        ? timeout
                        : timeout + device::Duration{symbol_time(params.channel.data_rate).us *
                                                     kPreambleConfirmSymbols};
   params.stop = device::RxStop::preamble;
-  params.symbol_timeout = kPreambleConfirmSymbols;
   const device::Status listening = services_.radio_port.listen(params, now);
   if (listening != device::Status::ok) {
     services_.log.add(now, device::LogLevel::warning, sensor_log::radio_failed, "listen refused",

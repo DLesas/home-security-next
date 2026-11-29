@@ -100,13 +100,15 @@ TEST_CASE("section 8, flag bit 7: a heartbeat reply at the sending rate is heard
 
 TEST_CASE(
     "section 8: a heartbeat reply starting at the end of the late margin is heard; one "
-    "starting after it is not, and costs no more than the window") {
+    "detected after the receive timeout is not, and costs no more than the window") {
   for (std::uint8_t rate = 0; rate <= 5; ++rate) {
     for (const bool in_time : {true, false}) {
       INFO("reply rate DR" << static_cast<int>(rate) << (in_time ? ", in time" : ", too late"));
       host::HubOptions options;
       const device::Duration edge = seconds(1) + late_margin(rate);
-      options.reply_moment = in_time ? edge - milliseconds(1) : edge + milliseconds(1);
+      // The host models initial detection with symbol timeout disabled as one symbol.
+      const auto last_start = heard_until(edge, rate) - symbol_time(rate);
+      options.reply_moment = in_time ? edge - milliseconds(1) : last_start + milliseconds(1);
       Bench bench(options);
       host::SensorConfig settings;
       settings.reply_data_rate = rate;
