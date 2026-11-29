@@ -374,6 +374,16 @@ From `rollout.status` and the `deviceUpdate` event (below). Words are the app's;
 
 A rollout that paused shows why on the update screen and in history, and offers resume or cancel.
 
+**"Update now anyway", and how the app knows to offer it (`forceAvailable`, built 2026-11-22).** The hub decides whether a gateway may be forced (section 5, "A site so busy that a transmission is always waiting"); the app does not count holds. A device's line in `rollout.status` and the `deviceUpdate` event carry `forceAvailable: true` while all of these hold, and leave the field out otherwise:
+
+- the device is held as "gateway always busy" (`held` 6);
+- it has been held that way three times in this rollout (`gatewayBusyMaxHolds`), so the hub has stopped offering by itself;
+- it has not already been forced;
+- its rollout is still open;
+- it is working as a gateway.
+
+The hub sends a `deviceUpdate` when the answer changes, even if nothing else about the device did. With the field present, the app shows the gateway's line with "This gateway is too busy to update without delaying replies…" and an "Update now anyway" button, which asks once before sending `rollout.resume` with `device` and `force: true`. Forcing clears the hold, so the field goes with it. `force: true` for a device that is not a gateway is refused as `invalid` (`field: "force"`).
+
 ### How a failed update is reported
 
 | Failure | The device reports | The hub |
@@ -401,7 +411,7 @@ Additions to the one app channel version 2 the three designs share (frozen by th
 | `firmware.bluetooth` | yes | MS (the phone build uses it; the console may, for the bench) | `device` | section 5, "What this gives the phone design" |
 | `firmware.download` | no | MS | `image` | `{job}`, then the file as `fileChunk` events, as `backup.export` (M2 6) |
 
-Event `deviceUpdate` (named apart from M2's `update.*` operations, which are the hub's own), to people with *manage system*: `{device, image, state, held, method, bytes, of, reason?}`, at each transition and at most once every 2 seconds ‡ of progress.
+Event `deviceUpdate` (named apart from M2's `update.*` operations, which are the hub's own), to people with *manage system*: `{device, image, state, held, method, bytes, of, reason?, forceAvailable?}`, at each transition, at each change of `forceAvailable` ("What the app shows", above), and at most once every 2 seconds ‡ of progress. The vectors for `forceAvailable` in both objects are `packages/protocol/vectors/app-rollout-force.json`.
 
 `hsn`: `hsn firmware add <file> [--own --version <v>]`, `hsn firmware list`, `hsn firmware remove <image>`, `hsn rollout start <image> [--pilot <device>]…`, `hsn rollout status|pause|resume|cancel`. All but `firmware add` are `hsn op` forms.
 
@@ -498,7 +508,7 @@ Hub                                          Device
 - **A break**: the link reports `down` (FD 3); the device reconnects on its usual back-off (1, 2, 4, 8, 15, 30 s) for up to 2 minutes ‡, then sends an Update query on the new link and continues from its checkpoint. After 2 minutes without a link it reports `linkLost` (over LoRa for a sensor) and keeps the part; the next offer resumes it.
 - **USB.** A gateway on the cable fetches over USB with the same frames. On the Olimex board the USB link is the CH340X bridge's UART: at 921,600 baud ‡ about 90 KB/s, 17 s for 1.5 MB; at 115,200 baud about 2½ minutes *(estimate)*. The board's own native USB will be faster ‡.
 - **What a gateway does with radio traffic while it updates.** It goes on listening and forwarding; forwarded packets and transmit results go before Gets on its link. Flash writes happen only while no transmit request waits for its moment and the radio is not receiving ‡, so a reply at a given time is not made late by a sector erase (up to 400 ms ‡). It is deaf only during its restart and reconnection: about 1 s to boot ‡, then USB at once or Wi-Fi in 2 to 5 s ‡, then hello and welcome. A door report in that gap is retried by the sensor at 2, 5 and 10 s (§7), so it arrives a few seconds late at worst, or at once through a second gateway. Under 60 s, the hub raises no gateway-offline alert (D97); past it, the alert is a real one. Ruled (R11).
-- **A site so busy that a transmission is always waiting.** The gateway asks for no more pieces than it can write, so a closed write gate only slows the download. If it writes no sector for 10 minutes ‡ while fetching, it stops, keeps its part and checkpoint, and reports `Update status {refused, radioBusy}` (reason 17). The hub records `firmware_held` with `held` 6, "gateway always busy", and offers again after an hour ‡. After the third such hold in one rollout ‡ it stops offering by itself and the app says: "This gateway is too busy to update without delaying replies. Update it at a quiet time, or with fewer sensors on it." A person may then choose "update now anyway" (`rollout.resume` with `device` and `force: true`, *manage system*): the gateway writes even with a transmission waiting, each reply it makes late is answered "too late" and covered by the sensor's retry (§7), and the hub records each as usual. The install itself, a few seconds, is never forced past a countdown or alarm. A home with a second gateway loses nothing.
+- **A site so busy that a transmission is always waiting.** The gateway asks for no more pieces than it can write, so a closed write gate only slows the download. If it writes no sector for 10 minutes ‡ while fetching, it stops, keeps its part and checkpoint, and reports `Update status {refused, radioBusy}` (reason 17). The hub records `firmware_held` with `held` 6, "gateway always busy", and offers again after an hour ‡. After the third such hold in one rollout ‡ it stops offering by itself and the app says: "This gateway is too busy to update without delaying replies. Update it at a quiet time, or with fewer sensors on it." A person may then choose "update now anyway" (`rollout.resume` with `device` and `force: true`, *manage system*; the hub tells the app when to offer it with `forceAvailable`, section 4, "What the app shows"): the gateway writes even with a transmission waiting, each reply it makes late is answered "too late" and covered by the sensor's retry (§7), and the hub records each as usual. The install itself, a few seconds, is never forced past a countdown or alarm. A home with a second gateway loses nothing.
 - **A siren** keeps both paths and its commands while it downloads. It installs only when off and when no countdown or alarm runs; during its restart (about 1 s ‡, plus 2 to 5 s ‡ to rejoin Wi-Fi) the hub would reach it on LoRa first.
 - **The hub's side**: `serve.ts` answers each Get from the store file within the loop's limit (a read of 1 KB). Four transfers at once are a few hundred inputs a second at most; no commit.
 
