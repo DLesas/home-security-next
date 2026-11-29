@@ -203,6 +203,11 @@ test("a changed device token updates both real homes without switching the open 
   /** Starts a new process-equivalent phone client over the same persisted vault and target records. */
   function boot() {
     const attempts = new Map<number, number>();
+    // A process that has ended holds no socket. Without this, a connection the stopped client was
+    // still opening (Windows keeps trying a refused port for about two seconds) reaches the hub
+    // once it is back, and pays the debt before the next client has tried.
+    const sockets: SocketLike[] = [];
+    let stopped = false;
     const lifecycle = pushLifecycle(fake.storage, fake.tokens, realTimers);
     const phone = startPhoneClient({
       items,
@@ -215,7 +220,10 @@ test("a changed device token updates both real homes without switching the open 
       makeSocket: (address, origin) => {
         const port = Number(new URL(address).port);
         attempts.set(port, (attempts.get(port) ?? 0) + 1);
-        return localSocket(address, origin);
+        const socket = localSocket(address, origin);
+        if (stopped) socket.close();
+        else sockets.push(socket);
+        return socket;
       },
     });
     phone.client.start();
@@ -225,6 +233,8 @@ test("a changed device token updates both real homes without switching the open 
       stop: () => {
         lifecycle.stop();
         phone.client.stop();
+        stopped = true;
+        for (const socket of sockets.splice(0)) socket.close();
       },
     };
   }
