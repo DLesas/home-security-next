@@ -128,7 +128,7 @@ The build used the checkout as it stood on 2026-11-19, other engineers' uncommit
 
 | # | Fact | Where | How to settle it |
 | --- | --- | --- | --- |
-| 1 | The SX1262 opcodes and arguments from memory: SetStandby 0x80, SetTx 0x83, SetPacketType 0x8A, SetRfFrequency 0x86, SetModulationParams 0x8B, SetPacketParams 0x8C, SetDioIrqParams 0x08, GetIrqStatus 0x12, ClearIrqStatus 0x02, GetRxBufferStatus 0x13, SetBufferBaseAddress 0x8F, WriteBuffer 0x0E, ReadBuffer 0x1E, WriteRegister 0x0D, ReadRegister 0x1D, Calibrate 0x89 (0x7F), CalibrateImage 0x98, SetRegulatorMode 0x96, SetPaConfig 0x95 (deviceSel 0, paLut 1), SetTxParams 0x8E (ramp 0x04), ClearDeviceErrors 0x07; LoRa packet type 0x01, 125 kHz code 0x04, 4/5 code 0x01; the frequency word f × 2^25 / 32 MHz | `sx1262.hpp` | Check each against the SX1261/2 datasheet Rev 2.2 section 13 before the first run; then the first boot's "radio ready" (the sync word reads back) and step 4 |
+| 1 | The SX1262 opcodes and arguments from memory: SetStandby 0x80, SetTx 0x83, SetPacketType 0x8A, SetRfFrequency 0x86, SetModulationParams 0x8B, SetPacketParams 0x8C, SetDioIrqParams 0x08, GetIrqStatus 0x12, ClearIrqStatus 0x02, GetRxBufferStatus 0x13, SetBufferBaseAddress 0x8F, WriteBuffer 0x0E, ReadBuffer 0x1E, WriteRegister 0x0D, ReadRegister 0x1D, Calibrate 0x89 (0x7F), CalibrateImage 0x98, SetRegulatorMode 0x96, SetPaConfig 0x95 (deviceSel 0, paLut 1), SetTxParams 0x8E (ramp 0x04), ClearDeviceErrors 0x07; LoRa packet type 0x01, 125 kHz code 0x04, 4/5 code 0x01; the frequency word f × 2^25 / 32 MHz | `sx1262.hpp` | **Checked against Rev 2.2 on 2026-11-27: every one matches** ([M1b-bench-first-run.md](M1b-bench-first-run.md), "Datasheet check"). Still to see: the first boot's "radio ready" (the sync word reads back) and step 4 |
 | 2 | TCXO 1.8 V (code 0x02) and a 5 ms start | `board.hpp` | Boot log without "radio did not configure"; device errors clear after calibration |
 | 3 | The Wio module takes the DC-DC regulator | `board.hpp` | If configuration or transmit fails, set `radio_dcdc` false (LDO) |
 | 4 | The RF_SW line low in sleep, high while awake | `board.hpp`, `sx1262.cpp` | Step 4 receives at both levels; then current in sleep |
@@ -177,6 +177,8 @@ From the designs, untouched here and still open: the image size with NimBLE (UD 
 - **Interrupts.** The GPIO interrupt service is installed with `ESP_INTR_FLAG_IRAM`: any handler you add with `gpio_isr_handler_add` must be `IRAM_ATTR`.
 
 ## Bench checklist
+
+For the parts actually ordered on 2026-11-27 (no MOSFET module, display, cell, profiler or crystal), read [M1b-bench-first-run.md](M1b-bench-first-run.md) first: it gives the wiring and says which steps below change or are skipped.
 
 In order; each step says what to do and what should be seen. Paths are from the repository's root. Before any power: wire each board as [dev-board-choice.md](dev-board-choice.md) "Wiring" says, fit an antenna to every radio (never transmit without one), fit the 10 kΩ pull-down on the MOSFET module's control pin, and keep the jumper wires short with a ground wire alongside.
 

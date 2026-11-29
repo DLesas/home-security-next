@@ -1,0 +1,200 @@
+# M1b: first run on the bench, with the parts bought
+
+Written 2026-11-27, before the parts arrived. It does two things:
+
+1. It adapts the bench checklist in [M1b-platform-layer.md](M1b-platform-layer.md) to the parts that were ordered, which are fewer than [dev-board-choice.md](dev-board-choice.md) lists.
+2. It records a check of the radio driver against Semtech's SX1261/2 datasheet, which that report asks for before the first run (its ‡ 1).
+
+Nothing here has been tried on a board. "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
+
+## Short answer
+
+- **The radio's command codes are right.** All 31 codes the driver uses, the order and size of their arguments, and every constant marked "from memory" match datasheet Rev 2.2. Nothing has to change before the first run.
+- **The datasheet raises three points the driver does not cover.** One is a small fault worth fixing (a missed interrupt can leave the gateway deaf until its next transmit). Two are timing and power facts to measure on the bench. See "Datasheet check".
+- **Door to siren can be tested with the parts bought.** Pairing from a phone cannot: the pairing code is shown on the e-paper display, which was not ordered. Boards are added over USB with `hsn usb add`.
+
+## The parts on the bench
+
+| Part | Quantity | Used for |
+| --- | --- | --- |
+| Olimex ESP32-S3-DevKit-Lipo, onboard antenna | 3 | Gateway, siren, sensor. No spare |
+| Seeed Wio-SX1262 for XIAO, pin-header version (113010003) | 3 | The radio on each |
+| RF Solutions ANT-8WPIG-UFL, 868 MHz, U.FL | 3 | One per radio |
+| Jumper wires, all three kinds | 1 pack | All wiring |
+| Half-size breadboard | 2 | Sensor; one spare |
+| Resistor 1 MΩ, 0.25 W | 5 | Door input; cover input if tamper is tested |
+| LED Kingbright L-53ID-5V (resistor built in) | 5 | Stands in for the siren |
+| Reed door contact, closed while the magnet is near | 5 | The door |
+| Piezo PS1240 | 1 | The sensor's countdown beeper |
+
+Not bought, and what that changes:
+
+| Left out | Effect on the checklist |
+| --- | --- |
+| MOSFET module | The LED goes straight on the siren output. No 10 kΩ pull-down is needed: the firmware turns on the pin's own pull-down |
+| E-paper display | No pairing code, so no Bluetooth pairing from the phone. An unpaired board may log `panel refresh failed` after up to 12 s; that is expected. Skip the "F1 bench checklist" |
+| LiPo cell | The sensor runs from USB. On USB it stays awake and never deep-sleeps, by design. Skip step 6 |
+| Power profiler | Skip step 6 and spike S8 |
+| 32 kHz crystal | Skip step 6.5 |
+| Lever switch | A jumper wire stands in for a closed cover |
+| Spare board | A board damaged in wiring stops the test |
+
+The real siren will later be driven by the relay module from the old system, in place of the LED: its signal pin on GPIO1 with a 10 kΩ resistor from GPIO1 to ground. Its trigger level (it must switch on a high level) and coil voltage are not yet confirmed.
+
+## Wiring
+
+The Olimex board is too wide for a breadboard. Push jumper wires straight onto its header pins. Pins are named below by GPIO number, as printed on the board; the header positions for the radio are from [dev-board-choice.md](dev-board-choice.md) "Radio board to development board".
+
+Before the first wire: find pin 1 of the radio board's J1 with a continuity test from its button, as that report says. Whether the radio board's headers are pins or sockets is not known until it arrives.
+
+### Every board: the radio, 11 wires
+
+| Radio board pin | Signal | Olimex pin |
+| --- | --- | --- |
+| J2-3 | 3.3 V | EXT1-1 (+3.3V) |
+| J2-2 | Ground | EXT1-22 (GND) |
+| J2-6 | SCK | GPIO12 (EXT1-18) |
+| J2-4 | MOSI | GPIO11 (EXT1-17) |
+| J2-5 | MISO | GPIO13 (EXT1-19) |
+| J1-5 | NSS | GPIO10 (EXT1-16) |
+| J1-3 | Reset | GPIO14 (EXT1-20) |
+| J1-4 | BUSY | GPIO18 (EXT1-11) |
+| J1-2 | DIO1 | GPIO21 (EXT2-18) |
+| J1-6 | RF_SW | GPIO42 (EXT2-6) |
+| J1-1 | Button (D0) | GPIO4 (EXT1-4) |
+
+The button wire is not optional. The firmware reads GPIO4 on every role with no pull-up of its own; the pull-up is on the radio board. Left unconnected, the pin floats and the board sees random button presses.
+
+Keep these wires at 20 cm or less. Plug the antenna into the radio board before any power.
+
+### Gateway
+
+The radio only.
+
+### Siren
+
+| Part | Connection |
+| --- | --- |
+| LED | Long leg to GPIO1, short leg to ground. No resistor |
+| Cover | A jumper wire from GPIO7 to ground |
+
+No breadboard is needed. The siren role reads the cover input, so GPIO7 must not be left open.
+
+### Sensor
+
+On the breadboard, with wires back to the Olimex pins:
+
+| Part | Connection |
+| --- | --- |
+| Door contact | One lead to GPIO2, the other to ground |
+| Door pull-up | 1 MΩ from GPIO2 to 3.3 V |
+| Cover | A jumper wire from GPIO7 to ground |
+| Piezo | One pin to GPIO17, the other to ground. Either way round |
+
+The 1 MΩ on the door input is required: the firmware leaves the chip's own pull-ups off ([inputs.cpp](../../firmware/platform/esp-idf/components/hsn_esp/src/inputs.cpp)). To test a tamper alert, add a second 1 MΩ from GPIO7 to 3.3 V and pull the cover jumper out; without that resistor a pulled jumper leaves the pin floating.
+
+Each board has only a few 3.3 V and ground pins. Run one wire of each to a breadboard row and share it from there. The second 3.3 V pin and the extra ground pins are assumed from the Espressif DevKitC-1 pinout, which the Olimex board copies; check the printed labels.
+
+## Steps
+
+Work on the Mac first: ESP-IDF v6.1.1 is installed there, and the port names in the original checklist are macOS names. Move the gateway to the Windows PC only after step 5 passes. The hub with a real board on a Windows USB port has never been tried (O18).
+
+Bring up one board fully before wiring the next. With no spare, a wiring mistake found on the first board is not repeated on the other two.
+
+| Step | Do | Changes from M1b-platform-layer.md |
+| --- | --- | --- |
+| 1. First flash | Its step 1, for each board | None |
+| 2. First boot | Its step 2. The log must say `radio ready` | The step's "plug and unplug USB power" check needs both USB sockets in use. If `radio did not configure` appears, try the two settings its step 2.3 names (‡ 2, 3) |
+| 3. Roles | Its step 3 | The sensor stays on USB power; there is no cell. The hub needs a 2.4 GHz Wi-Fi network for the siren |
+| 4. First packet | Its step 4 | None. Use the bench build on the gateway to see each radio event |
+| 5. Door to siren | Its step 5 | The siren's output is seen on the LED. Opening the door is taking the magnet away |
+| 6. Sleep current | Skip | No cell and no profiler |
+| 7. Rollback | Its step 7.1 to 7.5 and 7.7 | Skip 7.6, which needs the profiler |
+
+Step 5 is M1b's "done when": the armed door starts the sensor's beeper, the siren's LED lights when the countdown ends, and `hsn disarm` inside the countdown stops both.
+
+What to write down as it goes: every ‡ the steps settle, the numbers the boot log prints (‡ 23), and the signal strength at one metre in step 4.
+
+### Tried on the Mac before the boards came (2026-11-29)
+
+Everything in steps 1 and 3 that needs no board was run once, from `main` at `b451e4d`:
+
+- **Both images build.** The default image is 1,272,112 bytes (`firmware/platform/esp-idf/build/hsn_firmware.bin`) and the bench image, which prints every radio event, is 1,306,400 bytes (`build/bench/hsn_firmware.bin`). One image serves all three roles; the role is set by `hsn usb add`. Build output is not committed, so build again after any firmware change.
+- **An old `sdkconfig` breaks the build.** The first try failed with `host/ble_att.h: No such file or directory`. The generated `sdkconfig` in `firmware/platform/esp-idf/` was older than the Bluetooth work, and ESP-IDF does not apply new defaults over an existing one. Delete `sdkconfig` (and `build/bench/sdkconfig` for the bench build) and build again. Do the same whenever `sdkconfig.defaults` changes.
+- **The hub and `hsn` start.** `bun hub/src/shell/main.ts --data <folder>` on an empty folder, then `hsn usb list` answered `no USB boards`, and `hsn status` and `hsn firmware list` answered. Keep the data folder's path short: the control socket's path must stay under 104 bytes.
+
+Not tried, because it needs a board: flashing, the boot log, and everything after.
+
+## What these parts cannot test
+
+- Pairing and firmware transfer over Bluetooth (no display to show the code).
+- Deep sleep, sleep current and battery life (no cell, no profiler). The sensor's sleep path stays unproven.
+- Heartbeat timing on a crystal.
+- Range. That needs the boards away from USB power.
+- A real siren's current. The LED shows only that the output switches.
+
+## Datasheet check
+
+Checked on 2026-11-27 against "DS_SX1261_2 V2-2" (Rev 2.2, 118 pages, dated December 2024), fetched from the address in [hardware-notes.md](../hardware-notes.md) (`[sx-ds]`). Read in full: section 8 (reset, SPI, BUSY, interrupts), 9.1 to 9.3 (start-up, calibration, sleep), 12 (register map), 13 (every command), 14.2 to 14.5 (set-up sequences and command order) and 15 (known limitations). Compared with `sx1262.hpp`, `sx1262.cpp` and `radio.cpp` under `firmware/platform/esp-idf/components/hsn_esp/`.
+
+### Command codes and arguments: all match
+
+| Command | Code | Arguments as the driver sends them | Datasheet |
+| --- | --- | --- | --- |
+| SetSleep | 0x84 | 0x04 warm, 0x00 cold | 13.1.1 |
+| SetStandby | 0x80 | 0x00 for STDBY_RC | 13.1.2 |
+| SetTx | 0x83 | 3 bytes of timeout; 0 means none | 13.1.4 |
+| SetRx | 0x82 | 3 bytes of timeout; 0xFFFFFF continuous | 13.1.5 |
+| StopTimerOnPreamble | 0x9F | 0 or 1 | 13.1.6 |
+| SetCAD | 0xC5 | none | 13.1.8 |
+| SetRegulatorMode | 0x96 | 0 LDO, 1 DC-DC | 13.1.11 |
+| Calibrate | 0x89 | 0x7F, all seven blocks | 13.1.12 |
+| CalibrateImage | 0x98 | 0xD7, 0xDB for 863–870 MHz | 13.1.13, Table 9-2 |
+| SetPaConfig | 0x95 | duty cycle, hpMax, deviceSel 0 (SX1262), paLut 1 | 13.1.14 |
+| WriteRegister | 0x0D | address high, low, data | 13.2.1 |
+| ReadRegister | 0x1D | address high, low, one status byte, then data | 13.2.2 |
+| WriteBuffer | 0x0E | offset, data | 13.2.3 |
+| ReadBuffer | 0x1E | offset, one status byte, then data | 13.2.4 |
+| SetDioIrqParams | 0x08 | IRQ mask, DIO1, DIO2, DIO3 masks, 2 bytes each | 13.3.1 |
+| GetIrqStatus | 0x12 | one status byte, then 2 bytes | 13.3.3 |
+| ClearIrqStatus | 0x02 | 2 bytes | 13.3.4 |
+| SetDIO2AsRfSwitchCtrl | 0x9D | 1 | 13.3.5 |
+| SetDIO3AsTCXOCtrl | 0x97 | voltage code, 3 bytes of delay | 13.3.6 |
+| SetRfFrequency | 0x86 | 4 bytes, frequency × 2^25 / 32 MHz | 13.4.1 |
+| SetPacketType | 0x8A | 0x01 LoRa | 13.4.2 |
+| SetTxParams | 0x8E | power, ramp 0x04 (200 µs) | 13.4.4 |
+| SetModulationParams | 0x8B | SF, 0x04 (125 kHz), 0x01 (4/5), low-rate flag | 13.4.5.2 |
+| SetPacketParams | 0x8C | preamble (2 bytes), 0x00 explicit header, length, 0x01 CRC on, 0x00 standard IQ | 13.4.6.2 |
+| SetCadParams | 0x88 | symbol code, peak, minimum, exit mode 0, 3 bytes of timeout | 13.4.7 |
+| SetBufferBaseAddress | 0x8F | TX base, RX base | 13.4.8 |
+| SetLoRaSymbNumTimeout | 0xA0 | one byte | 13.4.9 |
+| GetRxBufferStatus | 0x13 | status, then length, then start pointer | 13.5.2 |
+| GetPacketStatus | 0x14 | status, then RSSI, SNR, signal RSSI | 13.5.3 |
+| GetRssiInst | 0x15 | status, then one byte | 13.5.4 |
+| ClearDeviceErrors | 0x07 | 0x00, 0x00 | 13.6.2 |
+
+Also confirmed:
+
+- **Interrupt bits** 0, 1, 2, 4 to 9 as in `sx1262.hpp` (Table 8-4, Table 13-29).
+- **Registers:** sync word 0x0740 and 0x0741, private network 0x14 and 0x24; TxModulation 0x0889; TxClampConfig 0x08D8; RTC control 0x0902; event mask 0x0944; IQ polarity 0x0736 (Table 12-1).
+- **The four workarounds of section 15** are applied as written: bit 2 of 0x0889 set before each transmit at 125 kHz; bits 4 to 1 of 0x08D8 set after every cold start; 0x0902 cleared and bit 1 of 0x0944 set after every timed receive; bit 2 of 0x0736 set for standard IQ.
+- **Command order** (14.5): SetPacketType, then SetModulationParams, then SetPacketParams. The driver keeps it.
+- **Start-up with a TCXO** (9.2.1, 13.3.6): SetDIO3AsTCXOCtrl, then a full calibration, then clearing the expected XOSC_START_ERR. The driver does this. Voltage code 0x02 is 1.8 V.
+- **Readings:** signal power is minus the RSSI byte over 2; SNR is a signed count of quarter decibels.
+- **Timing:** reset low for 200 µs against "typically 100 µs" (8.1); no SPI for 600 µs after SetSleep against "around 500 µs"; a 20 ms bound on a cold start of 3.5 ms (Table 8-2); a timed receive clamped below the 262 s maximum.
+- **The sensor's symbol timeout of 4** is a valid value (even numbers up to 64).
+- **Low data rate optimisation** on at SF11 and SF12 at 125 kHz, as 13.4.5 advises.
+
+The comments in `sx1262.hpp` now mark these values (P) with the section numbers above (commit `b92db05`).
+
+### Three points the datasheet raises
+
+**1. A missed interrupt can leave the gateway deaf until its next transmit.** The driver takes radio interrupts from the rising edge of DIO1 only. The datasheet says a DIO with several interrupt sources "remains set to one until all bits mapped to the DIO in the IRQ register are cleared" (13.3.4). `EspRadio::service` reads the flags and then clears only those it read. If a second interrupt is raised between the read and the clear (the end of a packet arriving while its header interrupt is being handled late), DIO1 never falls, so it never rises again, and that event and every later one is lost. The same happens if the queue is full when the edge arrives. A new operation clears every flag, so a gateway recovers at its next transmit and a sensor at the end of its listen window. The window is a few hundred microseconds per packet, so this is rare, and worse on a busy main task. The level of DIO1 is re-checked today only after light sleep (`waiter.cpp`). **Fixed 2026-11-27 (commit `b92db05`):** when nothing is queued and an operation is under way, the waiter reads DIO1's level and services the radio again while it is still high, at most once every 10 ms, and does not take light sleep meanwhile. Proven by building only; the bench has not exercised it.
+
+**2. The oscillator's start time is added to every transmit, receive and channel check.** With the TCXO driven from DIO3, the chip waits the programmed delay (5 ms here) each time it leaves STDBY_RC for TX or RX (13.3.6, its note). So a transmission starts about 5.1 ms after SetTx, and a receive window opens about 5.1 ms after SetRx. Nothing in the firmware allows for this. Sensor and gateway use the same module and the same delay, so their windows shift together and packets should still meet; the gateway's target of sending within ±1 ms of a given time (‡ 26) will be off by this much until it is allowed for. Two things follow:
+- The comment in `sx1262.cpp` that BUSY falls "well under a millisecond" after a command is wrong for these three: it stays high about 5.1 ms. The 10 ms bound still holds, but a TCXO start time raised to about 10 ms would make the next command fail.
+- The datasheet's remedy is to enter STDBY_XOSC before a timed operation, at 0.8 mA while waiting. Measure the real offset in step 4 before choosing.
+
+**3. The +14 dBm amplifier setting is Semtech's code, not Semtech's datasheet.** `board.hpp` uses duty cycle 0x03 and hpMax 0x02 with SetTxParams at +22. Datasheet Table 13-21 gives 0x02 and 0x02 for +14 dBm, and says those values need "a dedicated matching". The driver's values are the +14 dBm row of Semtech's reference code for its +22 dBm boards (`sx126x_pa_pwr_cfg.h`, read again today), as dev-board-choice.md records. Both are inside the limits of 13.1.14 (duty cycle at most 0x04, hpMax at most 0x07). The real output power of either setting on the Wio module is unknown, and the legal limit in most of the band is 14 dBm, so measure it when a way to measure exists.
+
+Still open and not settled by the datasheet: whether a header error ends reception without RxDone (‡ 6). The datasheet does not say.
