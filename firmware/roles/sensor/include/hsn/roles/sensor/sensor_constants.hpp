@@ -27,10 +27,7 @@ constexpr device::Duration kReplyLate = device::milliseconds(50);
 /** The late margin's symbols at the reply's data rate † (§8). */
 constexpr std::uint8_t kReplyLateSymbols = 8;
 
-/**
- * Symbols the radio uses to confirm a preamble before its receive timer stops (hardware notes
- * section 3, SetLoRaSymbNumTimeout: even values only); the window of §8 allows 8.
- */
+/** Symbol periods allowed for preamble acquisition after the nominal end of a listening window. */
 constexpr std::uint8_t kPreambleConfirmSymbols = 4;
 
 /** Heartbeat interval units: 15 seconds (§6, reply). */
