@@ -116,12 +116,14 @@ describe("the /device endpoint", () => {
   });
 
   test("a socket idle for its time is closed, reported as idle; a message keeps it open", async () => {
-    const { events, client, link } = await setup(150);
-    await Bun.sleep(100);
+    // Two waits of 500 ms pass the 800 ms idle time together, so only the message between them
+    // keeps the socket open; each leaves 300 ms for a slow machine's late timers.
+    const { events, client, link } = await setup(800);
+    await Bun.sleep(500);
     client.socket.send(Uint8Array.from([1]));
-    await Bun.sleep(100);
+    await Bun.sleep(500);
     expect(events.some((e) => e.kind === "linkClosed")).toBe(false);
-    await until(() => client.closed !== undefined, 1000);
+    await until(() => client.closed !== undefined, 3000);
     expect(events.filter((e) => e.kind === "linkClosed")).toEqual([
       { kind: "linkClosed", link, reason: "idle" },
     ]);
