@@ -143,8 +143,8 @@ The build used the checkout as it stood on 2026-11-19, other engineers' uncommit
 | 13 | Output levels hold in light sleep (NSS high, RF_SW, LED) | — | Current and behaviour in step 6 |
 | 14 | NSS held high and GPIO42 (a digital pad) held low through deep sleep by `gpio_hold_en` and `gpio_deep_sleep_hold_en` | `sx1262.cpp` | Step 6: the radio's sleep current; a scope on NSS |
 | 15 | RTC slow memory keeps the retained block through a watchdog reset and a software reset; the RTC counter keeps counting through them (HN(b)) | `retained.hpp`, `clock.hpp` | Step 7's resets: the siren resumes sounding (SR5); Started shows no `clock_reset` |
-| 16 | The chip's ROM may print on the USB port at reset | `usb_link.hpp` | Watch the native port across a reset; the hub's decoder should drop it as one bad frame |
-| 17 | The USB port shows Espressif's vendor number 0x303A | — | `hsn usb list` |
+| 16 | The chip's ROM may print on the USB port at reset | `usb_link.hpp` | **Seen on 2026-12-01: it does, with the bootloader and the app's early log, about 2.9 KB at each reset.** The hub's decoder dropped the board's first frame with it; fixed by a zero byte before each frame ([M1b-bench-first-run.md](M1b-bench-first-run.md), "First board on the Mac, nothing wired") |
+| 17 | The USB port shows Espressif's vendor number 0x303A | — | **Seen on macOS, 2026-12-01:** `hsn usb list` shows the port. Windows still to see |
 | 18 | Closing the WebSocket and stopping Wi-Fi takes under 500 ms; a Wi-Fi join under 15 s; mDNS answers within 3 s with SRV, TXT and an address | `waiter.cpp`, `network_link.cpp` | Step 3 on the console |
 | 19 | The WebSocket client's `pingpong_timeout_sec` reports a dead hub within 15 s | `network_link.cpp` | Stop the hub with a siren connected and time the "network link down" line (§7) |
 | 20 | An NVS write takes under 500 ms and a slot sector erase under 400 ms (FD 3, UD 2) | — | Time them on the board (UD step 3b) |

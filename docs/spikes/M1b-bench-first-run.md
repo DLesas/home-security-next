@@ -5,7 +5,7 @@ Written 2026-11-27, before the parts arrived. It does two things:
 1. It adapts the bench checklist in [M1b-platform-layer.md](M1b-platform-layer.md) to the parts that were ordered, which are fewer than [dev-board-choice.md](dev-board-choice.md) lists.
 2. It records a check of the radio driver against Semtech's SX1261/2 datasheet, which that report asks for before the first run (its ‡ 1).
 
-Nothing here has been tried on a board. "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
+The wiring and the radio have not been tried on a board. One board with nothing wired was flashed and added to the hub on 2026-12-01: see "First board on the Mac, nothing wired". "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
 
 ## Short answer
 
@@ -124,6 +124,44 @@ Everything in steps 1 and 3 that needs no board was run from `main`, the builds 
 - **The hub and `hsn` start.** `bun hub/src/shell/main.ts --data <folder>` on an empty folder, then `hsn usb list` answered `no USB boards`, and `hsn status` and `hsn firmware list` answered. Keep the data folder's path short: the control socket's path must stay under 104 bytes.
 
 Not tried, because it needs a board: flashing, the boot log, and everything after.
+
+### First board on the Mac, nothing wired (2026-12-01)
+
+One Olimex board, one cable in USB-OTG1, no radio and no other part connected. The hub ran on the Mac with its data in `/Users/dimitri/hsn-bench`.
+
+**What worked**
+
+- **Flashing (step 1).** The port is `/dev/cu.usbmodem101`. `erase-flash` then `flash` wrote the bootloader, the partition table and the image, each "Hash of data verified"; the blank `otadata` was skipped as already in flash after the erase. The BOOT button was not needed. The chip is an ESP32-S3 revision v0.2 with 8 MB of flash and 8 MB of PSRAM.
+- **The hub finds the board (‡ 17).** `hsn usb list` shows the port, so the vendor number is Espressif's on macOS.
+- **Adding it as a gateway (step 3.4).** `hsn usb add /dev/cu.usbmodem101 --name gateway1 --role gateway` answered `added gateway1` in half a second. The hub's log shows Set role, the Identity as a gateway, Provision, `provision_accepted`, then Hello, Welcome, the settings, `gateway_session_proven` and Started, all within 1.1 s. A Gateway status follows every 30 s.
+
+**A fault found and fixed: boot text on the hub's port (‡ 16)**
+
+At every reset the chip prints about 2.9 KB of text on the USB-OTG1 port: the ROM's lines, the bootloader's log and the app's early start-up log, up to `sleep_gpio`. It has no zero byte in it. The console setting does not stop it: on this chip the ROM's console writes to the USB port as well (`ESP_ROM_CONSOLE_OUTPUT_SECONDARY`), and the ROM's own lines can only be stopped by burning an eFuse.
+
+The hub's decoder holds the text until the next zero byte, which was the end of the board's first frame. So the first frame after every reset was dropped with the text. Seen before the fix:
+
+- `hsn usb list` said `no Identity yet` for a board that was running. The hub asks once when the port opens and not again.
+- `hsn usb add` said `the board did not answer in time` although the board had taken its key, restarted and opened a session. Running the command again, as that message says to, was refused with `another device is called gateway1`.
+- The gateway's first Hello was lost, so its session opened 3 s after the add, not 1 s.
+
+The fix is in [usb_link.cpp](../../firmware/platform/esp-idf/components/hsn_esp/src/usb_link.cpp): the board sends a zero byte before each frame as well as after it. The text is then ended and dropped by itself, and the frame behind it is read. The protocol already says a decoder skips an empty frame (section 10), so nothing changes on the hub. With the fix, a wiped board answered Identify 2 ms after the hub opened the port, and the add went as "What worked" describes. The hub still records the text as rejected frames (`tooLong`, two for each add): that is expected.
+
+**Seen, not changed**
+
+- **With no radio the gateway logs `receive failed 3` once a second, without end.** That is one log record a second in the hub's database. Expected with nothing wired; if it is ever seen with a radio connected, the rate needs a limit.
+- **The status says a cell is fitted when none is** (`cellFitted: true`, ‡ 9). The charger's output with no cell reads above the 3,000 mV threshold.
+- **`hsn usb list` shows `PAIRED no` after a successful add** until the hub restarts. The hub keeps the Identity from before the pairing and does not ask again after the board restarts.
+- **`hsn devices` shows `LAST SEEN never`** for a gateway with an open session and status reports.
+- **The noise reading is −128 dBm** with no radio.
+
+**Useful for the next steps**
+
+- The boot text on USB-OTG1 can be read with one cable, by opening the port while the hub is stopped. It shows the bootloader's partition table and the app's version. The firmware's own `hsn:` lines (step 2) are on the console only, so they need the second cable in USB-UART1.
+- Stop the hub before flashing; it holds the port.
+- Both images were rebuilt with the fix: 1,272,128 bytes (default) and 1,306,416 bytes (bench).
+
+Left as it stood: the board is `gateway1` (device 2) in `/Users/dimitri/hsn-bench`. A removed `#1-gateway1` row is there too, from the first try. Not done: the boot log of step 2 and everything that needs a radio.
 
 ## What these parts cannot test
 
