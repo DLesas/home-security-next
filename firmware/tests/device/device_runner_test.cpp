@@ -2,6 +2,7 @@
 // Runner (watchdog feeding, slices, busy loops, one deep sleep per wake). Design sections 2, 5
 // and 6.
 
+#include <array>
 #include <optional>
 
 #include "device_support.hpp"
@@ -329,6 +330,90 @@ void run_loop(Instance& run, host::HostBoard& board, int max_waits) {
       run.runner.timed_out(board.clock.now());
     }
   }
+}
+
+/** Idles only after all queued packets have been delivered, as the ESP32 waiter does. */
+class PacketFirstWaiter final : public device::Waiter {
+public:
+  static constexpr std::size_t kPacketCount = 620;
+
+  /** Queues a numbered burst in stable storage so delivery order can be checked. */
+  explicit PacketFirstWaiter(host::FakeClock& clock) : clock_(clock) {
+    for (std::size_t i = 0; i < packets_.size(); ++i) {
+      packets_[i] = {0, static_cast<std::uint8_t>(i & 0xFFu), static_cast<std::uint8_t>(i >> 8u)};
+    }
+  }
+
+  /** Delivers the oldest pending packet even if the requested deadline has passed. */
+  device::WaitResult wait(const device::WaitRequest& request) override {
+    if (request.restart) {
+      restarted = true;
+      return {};
+    }
+    if (next_ < packets_.size()) {
+      clock_.advance(device::milliseconds(5));
+      device::LinkEvent link;
+      link.link = device::LinkKind::network;
+      link.kind = device::LinkEventKind::packet;
+      link.packet = protocol::ByteView(packets_[next_++]);
+      return {true, device::Event::from_link(clock_.now(), link)};
+    }
+    if (!request.until.is_never() && request.until > clock_.now()) {
+      clock_.set(request.until);
+    }
+    return {};
+  }
+
+  bool restarted = false;
+
+private:
+  host::FakeClock& clock_;
+  std::array<std::array<std::uint8_t, 3>, kPacketCount> packets_{};
+  std::size_t next_ = 0;
+};
+
+TEST_CASE("Runner serves due timers during a continuous FIFO of link packets") {
+  host::HostBoard board;
+  pair_board(board, protocol::Role::sensor);
+  std::optional<Instance> instance;
+  Instance& run = boot(instance, board, BootKind::power_on);
+  run.role.wake.deepest = SleepDepth::awake;
+  const Instant first = board.clock.now() + PeriodicTestTimer::kPeriod + device::milliseconds(2);
+  PeriodicTestTimer timer(run.role, first, [&] { return board.clock.now(); });
+  PacketFirstWaiter waiter(board.clock);
+  for (std::size_t i = 0; i < PacketFirstWaiter::kPacketCount; ++i) {
+    const auto result = waiter.wait(run.runner.plan(board.clock.now()));
+    if (waiter.restarted) {
+      break;
+    }
+    if (result.has_event) {
+      run.runner.deliver(result.event);
+    } else {
+      run.runner.timed_out(board.clock.now());
+    }
+  }
+  std::size_t delivered = 0;
+  std::size_t timer_events = 0;
+  for (const auto& event : run.role.seen) {
+    if (event.kind == EventKind::link) {
+      REQUIRE(event.link.packet.size() == 3);
+      const std::size_t index = event.link.packet[1] | (std::size_t{event.link.packet[2]} << 8u);
+      CHECK(index == delivered);
+      ++delivered;
+    } else if (event.kind == EventKind::timer) {
+      ++timer_events;
+    }
+  }
+  MESSAGE("packets=", delivered, ", timers=", timer.handled,
+          ", max lateness us=", timer.max_lateness.us, ", restart=", waiter.restarted);
+  CHECK_FALSE(waiter.restarted);
+  CHECK_FALSE(run.runner.plan(board.clock.now()).restart);
+  CHECK_FALSE(board.storage.has(device::StoreKey::fatal_error));
+  CHECK(delivered == PacketFirstWaiter::kPacketCount);
+  CHECK(timer.handled == 3);
+  CHECK(timer_events == timer.handled);
+  CHECK(run.role.wake.at > board.clock.now());
+  CHECK(timer.max_lateness <= device::milliseconds(100));
 }
 
 TEST_CASE("a 60-second light-sleep wait is fed every 2 s and ends in one timer event") {

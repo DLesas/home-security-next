@@ -102,6 +102,29 @@ static_assert(device::is_complete_role<TestRole>, "a role must override every Ro
 /** Stores a role, a pairing and a fresh resume point, as Set role and Provision would. */
 void pair_board(host::HostBoard& board, std::uint8_t role, std::uint32_t address = kAddress);
 
+/** Tracks a one-second role timer that only advances when a timer event is delivered. */
+struct PeriodicTestTimer {
+  static constexpr auto kPeriod = device::seconds(1);
+
+  /** Starts the timer on a fixed cadence and measures delivery against the live test clock. */
+  PeriodicTestTimer(TestRole& role, Instant first, const std::function<Instant()>& clock_now) {
+    role.wake.at = first;
+    role.on_event = [this, &role, clock_now](const device::Event& event) {
+      if (event.kind == device::EventKind::timer && event.now >= role.wake.at) {
+        const device::Duration late = clock_now() - role.wake.at;
+        if (late > max_lateness) {
+          max_lateness = late;
+        }
+        ++handled;
+        role.wake.at = role.wake.at + kPeriod;
+      }
+    };
+  }
+
+  std::size_t handled = 0;
+  device::Duration max_lateness;
+};
+
 /**
  * Seals raw plaintext (type byte, then body) from the hub to a device: for bodies no encoder
  * writes, such as one shorter than its type's fields.

@@ -11,8 +11,19 @@ void Runner::start(const Event& boot) {
 }
 
 void Runner::deliver(const Event& event) {
+  // Work newly scheduled by the event gets its own scheduler turn.
+  const bool timer_due = event.kind != EventKind::boot && event.kind != EventKind::timer &&
+                         device_.next_wake().at <= event.now;
   device_.handle(event);
   watchdog_.feed();
+  if (timer_due) {
+    // A waiter can keep returning queued events instead of timing out.
+    const Wake wake = device_.next_wake();
+    if (!wake.restart && wake.at <= event.now) {
+      device_.handle(Event::timer_at(event.now));
+      watchdog_.feed();
+    }
+  }
 }
 
 WaitRequest Runner::plan(Instant now) {

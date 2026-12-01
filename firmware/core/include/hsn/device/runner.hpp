@@ -40,7 +40,8 @@ public:
   void start(const Event& boot);
 
   /**
-   * Delivers one event, then feeds the watchdog: a feed proves a handle() returned.
+   * Delivers the event and, for a hardware event, at most one timer due before and after it.
+   * Feeds the watchdog after each completed handler.
    */
   void deliver(const Event& event);
 

@@ -137,6 +137,17 @@ struct QueuedDownload {
     }
   }
 
+  /** Models the flash time spent erasing and writing each downloaded sector. */
+  void time_sector_writes() {
+    fixture.bench.power.on_op = [this](const FlashOp& op) {
+      if (op.kind == FlashOp::Kind::slot_erase) {
+        fixture.bench.now = fixture.bench.now + device::milliseconds(40);
+      } else if (op.kind == FlashOp::Kind::slot_write) {
+        fixture.bench.now = fixture.bench.now + device::milliseconds(10);
+      }
+    };
+  }
+
   /** Runs the platform's plan, deliver and timeout cycle until verification or restart. */
   bool run(const std::function<void(Instant)>& after_event = nullptr) {
     Bench& bench = fixture.bench;
@@ -150,6 +161,8 @@ struct QueuedDownload {
       }
       Instant started = bench.now;
       if (!incoming.empty()) {
+        bench.now = bench.now + packet_time;
+        started = bench.now;
         bench.deliver_link(kind, device::LinkEventKind::packet, incoming.front());
         incoming.pop_front();
       } else if (!request.until.is_never()) {
@@ -173,6 +186,7 @@ struct QueuedDownload {
   std::size_t capacity;
   Bytes file;
   std::deque<Bytes> incoming;
+  device::Duration packet_time;
   std::size_t gets = 0;
   std::size_t dropped = 0;
   bool restarted = false;
@@ -256,18 +270,37 @@ TEST_CASE("link downloads with timed sector writes fit the receive queue") {
     options.capacity = kLargeFile;
     Fixture f(kLargeFile - kHeader, options);
     QueuedDownload download(f, kind, device::kLinkReceiveQueue);
-    f.bench.power.on_op = [&](const FlashOp& op) {
-      if (op.kind == FlashOp::Kind::slot_erase) {
-        f.bench.now = f.bench.now + device::milliseconds(40);
-      } else if (op.kind == FlashOp::Kind::slot_write) {
-        f.bench.now = f.bench.now + device::milliseconds(10);
-      }
-    };
+    download.time_sector_writes();
     REQUIRE(download.run());
     CHECK(f.slot() == f.file.image);
     MESSAGE("receive drops=", download.dropped, ", Gets=", download.gets);
     CHECK(download.dropped == 0);
   }
+}
+
+TEST_CASE("a 1,272,128-byte download serves one-second role timers without restarting") {
+  BenchOptions options;
+  options.capacity = kLargeFile;
+  Fixture f(kLargeFile - kHeader, options);
+  QueuedDownload download(f, LinkKind::network, device::kLinkReceiveQueue);
+  download.packet_time = device::milliseconds(5);
+  download.time_sector_writes();
+  const Instant started = f.bench.now;
+  PeriodicTestTimer timer(f.bench.instance->role, started + PeriodicTestTimer::kPeriod,
+                          [&] { return f.bench.now; });
+
+  const bool verified = download.run();
+  const auto elapsed = f.bench.now - started;
+  const auto due = static_cast<std::size_t>(elapsed.us / PeriodicTestTimer::kPeriod.us);
+  MESSAGE("Gets=", download.gets, ", drops=", download.dropped, ", timers=", timer.handled, "/",
+          due, ", max lateness us=", timer.max_lateness.us, ", restart=", download.restarted);
+  CHECK_FALSE(download.restarted);
+  CHECK_FALSE(f.bench.storage.has(device::StoreKey::fatal_error));
+  CHECK(timer.handled == due);
+  CHECK(timer.max_lateness <= device::milliseconds(100));
+  REQUIRE(verified);
+  CHECK(download.dropped == 0);
+  CHECK(f.slot() == f.file.image);
 }
 
 TEST_CASE("an offer to fetch asks for the header alone, on the link it came by") {
