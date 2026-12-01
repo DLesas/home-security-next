@@ -177,6 +177,26 @@ Step 7.1 and 7.2 on the gateway, with nothing wired: an image built as 0.1.1 (1,
 
 Also seen: the rollout still showed `fetching` after the gateway went offline, and `hsn status` still showed `SESSION yes`.
 
+### The update again, with faults 1 and 2 fixed (2026-12-01)
+
+Branch `m3-download-timing` (commit `556532a`) asks for 3 pieces at a time, one fewer than the receive queue holds, and leaves 50 ms between hash steps. The board was flashed with that build as 0.1.0, and a 0.1.2 build of the same branch was rolled out to it.
+
+| Stage | Seen |
+| --- | --- |
+| Download | 1,272,256 bytes in about 20 seconds, where it took 5 minutes 20 seconds before. No `link rx dropped` line |
+| Hash check | Passed: `firmware_verified` |
+| Install | The board restarted into 0.1.2 and the hub showed it `onTrial` |
+| Trial | Not confirmed. A gateway confirms a new image only once its radio receives, and no radio is wired. That is the design working |
+| Rollback | Exactly 5 minutes after the restart the board logged `trial deadline`, restarted into 0.1.0 and logged `rolled back`. The hub recorded `firmware_rolled_back`, paused the rollout and raised a notification |
+
+So faults 1 and 2 are fixed on the board, and the rollback of step 7.5 works: a new image that cannot do its job goes back to the old one by itself.
+
+**Fault 4, new: the board restarted 8 times during the fast download.** The restarts were 2.0 seconds apart, each with fatal error 1 (`busy_loop`). The download went on from its checkpoint each time and still finished. The cause, from the code: the board's main loop takes a waiting packet before it serves a timer that has fallen due ([waiter.cpp](../../firmware/platform/esp-idf/components/hsn_esp/src/waiter.cpp), `wait`). While packets arrive back to back, a due timer is never served, the runner counts each turn as a busy loop, and after 64 packets it restarts. A gateway with no radio has a timer due every second (its receive retry), which is why it showed every 2 seconds. With a radio the timers are rarer, but the fault is the same. The first run did not show it because its download stopped for 2 seconds in every sector.
+
+Fault 3 (the silent board) did not come back in this run.
+
+**Fault 4 fixed and run a third time.** Commit `443baaf` on the same branch makes the runner serve one due timer after a packet when a timer was already due ([runner.cpp](../../firmware/core/src/device/runner.cpp), `deliver`). With that build on the board, a 0.1.3 image downloaded in about 12 seconds with no restart and no dropped packet, passed its hash check 4 seconds later, and installed. The only restart was the install itself, with no fatal error stored. The trial then ended as before: with no radio the gateway does not confirm.
+
 ## What these parts cannot test
 
 - Pairing and firmware transfer over Bluetooth (no display to show the code).
