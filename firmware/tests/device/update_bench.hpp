@@ -87,6 +87,8 @@ public:
   std::optional<std::size_t> budget;
   /** Operations that ran in full since the bench was made. */
   std::vector<FlashOp> ops;
+  /** Optional hook to model the time spent on a successful flash operation. */
+  std::function<void(const FlashOp&)> on_op;
   /** The operation the power failed in. */
   std::optional<FlashOp> cut_in;
 };
@@ -267,6 +269,8 @@ public:
   std::uint32_t disconnects = 0;
   std::string last_wifi_name;
   std::vector<Bytes> sent;
+  /** Optional peer that receives each packet as soon as it is sent. */
+  std::function<void(const Bytes&)> on_send;
   /** How many of `sent` the bench has answered. */
   std::size_t handled = 0;
 

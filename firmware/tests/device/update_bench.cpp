@@ -81,6 +81,9 @@ PowerSwitch::Outcome PowerSwitch::begin(const FlashOp& op) {
     return Outcome::cut;
   }
   ops.push_back(op);
+  if (on_op) {
+    on_op(op);
+  }
   return Outcome::done;
 }
 
@@ -544,6 +547,9 @@ HalError TestLink::send(protocol::ByteView packet) {
     return send_error;
   }
   sent.emplace_back(packet.begin(), packet.end());
+  if (on_send) {
+    on_send(sent.back());
+  }
   return HalError::none;
 }
 

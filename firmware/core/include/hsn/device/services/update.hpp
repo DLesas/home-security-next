@@ -251,7 +251,8 @@ private:
   };
 
   // Provisional values (‡ in the design), each to be measured.
-  static constexpr std::uint8_t kGetsOnLinks = 4;
+  /** Reserve one receive slot for the packet whose handler can send more Gets. */
+  static constexpr std::uint8_t kGetsOnLinks = kLinkReceiveQueue - 1;
   static constexpr std::uint8_t kGetsOnBluetooth = 8;
   static constexpr Duration kReaskOnLinks = seconds(2);
   static constexpr Duration kReaskOnBluetooth = seconds(3);
@@ -275,8 +276,8 @@ private:
   static constexpr Duration kLinkLostAfter = seconds(120);
   /** Sectors read back per step of the hash, so no event holds the chip for long. */
   static constexpr std::uint32_t kHashSectorsPerStep = 4;
-  /** The pause between steps of the hash: a real wait, so Runner sees no busy loop. */
-  static constexpr Duration kHashStepGap = milliseconds(1);
+  /** From step start: four 10 ms reads leave 10 ms for hashing and a real wait. */
+  static constexpr Duration kHashStepGap = milliseconds(50);
   /** A Get the link would not take is offered to it again after this. */
   static constexpr Duration kSendRetry = milliseconds(100);
   /** After select(), the restart comes once "installing" is sent, or after this at the latest. */

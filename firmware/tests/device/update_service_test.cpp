@@ -4,6 +4,7 @@
 // the read-back hash, "install now", and every refusal with its log entry.
 
 #include <algorithm>
+#include <deque>
 #include <set>
 
 #include "update_bench.hpp"
@@ -20,6 +21,8 @@ using protocol::UpdateStage;
 
 constexpr std::uint32_t kHeader = 128;
 constexpr std::uint32_t kSector = 4096;
+constexpr std::uint32_t kLargeFile = 1272128;
+constexpr std::uint32_t kFullSlot = 0x380000;
 
 const protocol::FirmwareVersion kNew{1, 1, 0};
 
@@ -109,6 +112,163 @@ struct Fixture {
   std::size_t ops_at_start = 0;
   std::vector<device::UpdatePacket> packets;
 };
+
+/** Answers Gets synchronously and keeps the delivered packet's slot until its handler returns. */
+struct QueuedDownload {
+  /** Connects a source for the fixture's file to the selected link. */
+  QueuedDownload(Fixture& fixture, LinkKind kind, std::size_t capacity)
+      : fixture(fixture), kind(kind), capacity(capacity), file(fixture.file.file()) {
+    fixture.bench.link(kind).on_send = [this](const Bytes& frame) {
+      if (frame.size() >= 2 && frame[0] == protocol::kTransferMarker &&
+          frame[1] == protocol::transfer_kind::get) {
+        const auto get = decode_get(frame);
+        ++gets;
+        receive(data_frame(get.image_id, file, get.offset, get.length));
+      }
+    };
+  }
+
+  /** Enqueues one arrived packet, dropping the newest when no slot is free. */
+  void receive(Bytes packet) {
+    if (incoming.size() == capacity) {
+      ++dropped;
+    } else {
+      incoming.push_back(std::move(packet));
+    }
+  }
+
+  /** Runs the platform's plan, deliver and timeout cycle until verification or restart. */
+  bool run(const std::function<void(Instant)>& after_event = nullptr) {
+    Bench& bench = fixture.bench;
+    fixture.offer(UpdateAction::fetch,
+                  kind == LinkKind::usb ? UpdatePath::usb : UpdatePath::network);
+    for (int turn = 0; turn < 20000; ++turn) {
+      const auto request = bench.instance->runner.plan(bench.now);
+      restarted = request.restart;
+      if (restarted || has_stage(fixture.packets, UpdateStage::verified)) {
+        return !restarted;
+      }
+      Instant started = bench.now;
+      if (!incoming.empty()) {
+        bench.deliver_link(kind, device::LinkEventKind::packet, incoming.front());
+        incoming.pop_front();
+      } else if (!request.until.is_never()) {
+        started = device::latest(started, request.until);
+        bench.advance_to(started);
+      } else {
+        return false;
+      }
+      if (after_event) {
+        after_event(started);
+      }
+      if (const auto packet = bench.take_packet()) {
+        fixture.packets.push_back(*packet);
+      }
+    }
+    return false;
+  }
+
+  Fixture& fixture;
+  LinkKind kind;
+  std::size_t capacity;
+  Bytes file;
+  std::deque<Bytes> incoming;
+  std::size_t gets = 0;
+  std::size_t dropped = 0;
+  bool restarted = false;
+};
+
+TEST_CASE("Runner verifies large downloads with timed sector reads and handles other events") {
+  const auto verify = [](std::uint32_t image_size, device::Duration read_time) {
+    BenchOptions options;
+    options.capacity = kFullSlot;
+    Fixture f(image_size, options);
+    QueuedDownload download(f, LinkKind::network, device::kLinkReceiveQueue + 1);
+    Instant hash_started = Instant::never();
+    Instant timer_at = Instant::never();
+    auto& role = f.bench.instance->role;
+    std::size_t reads = 0;
+    std::size_t reads_after_first_step = 0;
+    std::size_t previous_reads = 0;
+    std::size_t steps = 0;
+    device::Duration longest;
+    bool link_between_steps = false;
+    bool timer_between_steps = false;
+    // Advance the monotonic clock while Runner is still inside the event handler.
+    f.bench.power.on_op = [&](const FlashOp& op) {
+      if (op.kind == FlashOp::Kind::slot_read) {
+        hash_started = device::earliest(hash_started, f.bench.now);
+        f.bench.now = f.bench.now + read_time;
+        ++reads;
+      }
+    };
+    role.on_event = [&](const device::Event& event) {
+      if (event.kind == device::EventKind::link) {
+        link_between_steps = reads == reads_after_first_step;
+      }
+      if (event.kind == device::EventKind::timer && !timer_at.is_never() && event.now >= timer_at) {
+        timer_between_steps = reads == reads_after_first_step;
+        role.wake.at = Instant::never();
+        timer_at = Instant::never();
+      }
+    };
+    const bool verified = download.run([&](Instant started) {
+      if (reads == previous_reads) {
+        return;
+      }
+      // Measure only the read-back portion of the event that also writes the final sector.
+      longest = std::max(longest, f.bench.now - device::latest(started, hash_started));
+      previous_reads = reads;
+      if (++steps == 1) {
+        reads_after_first_step = reads;
+        download.receive(Bytes{0});
+        timer_at = f.bench.now + device::microseconds(1);
+        role.wake.at = timer_at;
+      }
+    });
+    const auto fatal = f.bench.log_value(device::log_code::fatal).value_or(0);
+    MESSAGE("image bytes=", image_size, ", read us=", read_time.us, ", hash steps=", steps,
+            ", elapsed us=", (f.bench.now - hash_started).us, ", longest step us=", longest.us);
+    CHECK_FALSE(download.restarted);
+    CHECK(fatal != device::fatal_code::busy_loop);
+    REQUIRE(verified);
+    CHECK(reads == (image_size + kSector - 1) / kSector);
+    CHECK(longest <= device::milliseconds(100));
+    CHECK(link_between_steps);
+    CHECK(timer_between_steps);
+  };
+
+  SUBCASE("1,272,128-byte transfer with 2 ms sector reads") {
+    verify(kLargeFile - kHeader, device::milliseconds(2));
+  }
+  SUBCASE("full slot with 2 ms sector reads") {
+    verify(kFullSlot, device::milliseconds(2));
+  }
+  SUBCASE("full slot with 10 ms sector reads") {
+    verify(kFullSlot, device::milliseconds(10));
+  }
+}
+
+TEST_CASE("link downloads with timed sector writes fit the receive queue") {
+  for (const auto kind : {LinkKind::network, LinkKind::usb}) {
+    CAPTURE(static_cast<int>(kind));
+    BenchOptions options;
+    options.capacity = kLargeFile;
+    Fixture f(kLargeFile - kHeader, options);
+    QueuedDownload download(f, kind, device::kLinkReceiveQueue);
+    f.bench.power.on_op = [&](const FlashOp& op) {
+      if (op.kind == FlashOp::Kind::slot_erase) {
+        f.bench.now = f.bench.now + device::milliseconds(40);
+      } else if (op.kind == FlashOp::Kind::slot_write) {
+        f.bench.now = f.bench.now + device::milliseconds(10);
+      }
+    };
+    REQUIRE(download.run());
+    CHECK(f.slot() == f.file.image);
+    MESSAGE("receive drops=", download.dropped, ", Gets=", download.gets);
+    CHECK(download.dropped == 0);
+  }
+}
 
 TEST_CASE("an offer to fetch asks for the header alone, on the link it came by") {
   Fixture f;
@@ -265,7 +425,7 @@ TEST_CASE("a header from another image than the one offered, or cut short, is a 
 }
 
 TEST_CASE(
-    "the pull: pieces of at most 1,000 bytes, never across a sector, 4 out, 2 sectors ahead") {
+    "the pull: pieces of at most 1,000 bytes, never across a sector, 3 out, 2 sectors ahead") {
   Fixture f(70000);
   // The first piece of the image goes unanswered until it is asked again.
   f.hub.rules.ignore_once = {kHeader};
@@ -278,7 +438,7 @@ TEST_CASE(
   }
   CHECK(highest == kHeader + 2 * kSector);
   CHECK(f.ops(FlashOp::Kind::slot_erase).empty());
-  // At most four out at once: the device asks for one more only as one is answered.
+  // At most three out at once: the device asks for one more only as one is answered.
   const std::size_t asked = f.hub.gets.size();
   f.bench.advance(device::milliseconds(1999));
   f.hub.serve_all();
@@ -305,33 +465,32 @@ TEST_CASE(
   CHECK(f.slot() == f.file.image);
 }
 
-TEST_CASE("never more than four Gets out on a link, whatever the source does") {
+TEST_CASE("never more than three Gets out on a link, whatever the source does") {
   Fixture f(70000);
   f.hub.rules.ignore_always = true;
   f.offer(UpdateAction::fetch);
   f.hub.serve();
-  // Answer the header by hand, then nothing: four Gets, no more.
+  // Answer the header by hand, then nothing: three Gets, no more.
   const Bytes file = f.file.file();
   f.bench.deliver_link(LinkKind::network, device::LinkEventKind::packet,
                        data_frame(f.file.id, file, 0, 128));
   f.hub.serve();
-  REQUIRE(f.hub.gets.size() == 5);
+  REQUIRE(f.hub.gets.size() == 4);
   CHECK(f.hub.gets[1].offset == kHeader);
   CHECK(f.hub.gets[2].offset == kHeader + 1000);
   CHECK(f.hub.gets[3].offset == kHeader + 2000);
-  CHECK(f.hub.gets[4].offset == kHeader + 3000);
-  // Each is asked again after 2 s, the same four; not a microsecond earlier, whatever event
+  // Each is asked again after 2 s, the same three; not a microsecond earlier, whatever event
   // comes then.
   const Instant asked = f.bench.now;
   f.bench.now = asked + device::seconds(2) + device::microseconds(-1);
   f.bench.instance->runner.deliver(device::Event::timer_at(f.bench.now));
   f.hub.serve();
-  REQUIRE(f.hub.gets.size() == 5);
+  REQUIRE(f.hub.gets.size() == 4);
   f.bench.advance_to(asked + device::seconds(2));
   f.hub.serve();
-  REQUIRE(f.hub.gets.size() == 9);
-  for (std::size_t i = 0; i < 4; ++i) {
-    CHECK(f.hub.gets[5 + i].offset == f.hub.gets[1 + i].offset);
+  REQUIRE(f.hub.gets.size() == 7);
+  for (std::size_t i = 0; i < 3; ++i) {
+    CHECK(f.hub.gets[4 + i].offset == f.hub.gets[1 + i].offset);
   }
 }
 
@@ -547,6 +706,8 @@ TEST_CASE("a lost link: what is written stays, the device waits, asks on the new
   f.offer(UpdateAction::fetch);
   REQUIRE(run(f.bench, f.hub, [&] { return f.ops(FlashOp::Kind::slot_write).size() >= 20; }));
   f.bench.update().link_changed(LinkKind::network, false, f.bench.now);
+  // Gets still queued on the old connection are lost with it.
+  f.bench.network.handled = f.bench.network.sent.size();
   const std::size_t gets = f.hub.gets.size();
   // Waiting, light sleep allowed, until two minutes are up.
   const device::Wake wake = f.bench.instance->device.next_wake();
@@ -786,10 +947,10 @@ TEST_CASE("install now: read back again, select, say installing, restart once it
   const std::uint32_t hashes = f.bench.crypto.sha_starts;
   f.offer(UpdateAction::install_now);
   CHECK(f.bench.crypto.sha_starts == hashes + 1);
-  // The read-back runs in steps of 4 sectors, a millisecond apart, awake.
+  // The read-back runs in steps of 4 sectors, 50 ms apart, awake.
   const device::Wake stepping = f.bench.instance->device.next_wake();
   CHECK(stepping.deepest == SleepDepth::awake);
-  CHECK(stepping.at == f.bench.now + device::milliseconds(1));
+  CHECK(stepping.at == f.bench.now + device::milliseconds(50));
   CHECK(f.ops(FlashOp::Kind::slot_read).size() == 18 + 4);
   CHECK(f.bench.slots.select_calls == 0);
   REQUIRE(run(f.bench, f.hub, [&] { return f.bench.slots.select_calls > 0; }));
