@@ -163,6 +163,20 @@ The fix is in [usb_link.cpp](../../firmware/platform/esp-idf/components/hsn_esp/
 
 Left as it stood: the board is `gateway1` (device 2) in `/Users/dimitri/hsn-bench`. A removed `#1-gateway1` row is there too, from the first try. Not done: the boot log of step 2 and everything that needs a radio.
 
+### Firmware update over USB, same board (2026-12-01)
+
+Step 7.1 and 7.2 on the gateway, with nothing wired: an image built as 0.1.1 (1,272,128 bytes), added with `hsn firmware add … --own --version 0.1.1`, then `hsn rollout start 1 --pilot gateway1`. The update did not finish. Three faults showed; none is fixed yet.
+
+**What worked.** The hub offered the image, the board checked the signed header and pulled the file over USB, and the hub showed the progress. After each restart the board resumed from its last 64 KB checkpoint, not from zero.
+
+**Fault 1: the download is about twenty times slower than it should be.** 1.25 MB took 5 minutes 20 seconds, about 4 KB a second. The board logged `link rx dropped`, one more every 2 seconds, for the whole download. The cause, from the code: the board asks for 4 pieces at a time (`kGetsOnLinks`) and its link holds 4 received packets (`kLinkReceiveQueue`), but the packet being handled keeps its place until the handler returns ([waiter.cpp](../../firmware/platform/esp-idf/components/hsn_esp/src/waiter.cpp), `release_delivered`). So about once in each 4 KB sector a piece finds no room, is dropped, and is asked for again only after the 2-second wait (`kReaskOnLinks`). Both numbers are in the core.
+
+**Fault 2: an image over 1 MB can never pass its hash check.** With the last sector written, the board restarted with fatal error 1 (`busy_loop`) and did so 12 times in a row, 7 seconds apart, each time fetching the last 27 KB again. The cause, from the code and not yet confirmed on the console: the hash is taken 4 sectors at a step with the next step due 1 ms after the step began ([update_transfer.cpp](../../firmware/core/src/device/update_transfer.cpp), `hash_step`). Reading and hashing 16 KB takes longer than 1 ms on the chip, so every step finds its time already past. The runner counts that as a busy loop and restarts after 64 in a row ([runner.cpp](../../firmware/core/src/device/runner.cpp)). This image has 311 sectors, which is 78 steps. Any image over 1,048,576 bytes fails the same way; the tests on a computer do not see it because their clock does not move during a step.
+
+**Fault 3: after the twelfth restart the board went silent and could not be reset over USB.** Its last message was at 21:47:03. The port stayed listed on the Mac, but the board sent nothing, the reset lines did nothing, and `esptool` could not connect ("No serial data received"). The hub marked the gateway offline a minute later. The cause is not known: the console was not connected. It needs the RESET button or a replug, and the second cable in USB-UART1 to see what the console says if it happens again.
+
+Also seen: the rollout still showed `fetching` after the gateway went offline, and `hsn status` still showed `SESSION yes`.
+
 ## What these parts cannot test
 
 - Pairing and firmware transfer over Bluetooth (no display to show the code).
