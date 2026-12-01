@@ -13,7 +13,7 @@ namespace {
 
 constexpr const char* kTag = "hsn.usb";
 /** Room for two whole frames each way in the driver's ring buffers. */
-constexpr std::uint32_t kDriverBuffer = 2 * (protocol::kMaxEncodedFrameSize + 1);
+constexpr std::uint32_t kDriverBuffer = 2 * (protocol::kMaxEncodedFrameSize + 2);
 /** A write waits at most this for room; a host that reads nothing loses the frame. */
 constexpr std::uint32_t kWriteWaitMs = 100;
 constexpr std::uint32_t kTaskStack = 3072;
@@ -74,10 +74,13 @@ void UsbLink::writer(void* self) {
     if (!link.outgoing_.take(link.sending_, size, UINT32_MAX)) {
       continue;
     }
+    // A zero byte first: it ends whatever boot text the chip printed on this port since the last
+    // frame, so the hub's decoder drops the text and not this frame (usb_link.hpp).
+    link.frame_[0] = 0;
     const auto encoded = protocol::encode_frame(protocol::ByteView(link.sending_.data(), size),
-                                                protocol::MutableByteView(link.frame_));
+                                                protocol::MutableByteView(link.frame_).subspan(1));
     if (encoded.ok()) {
-      const std::size_t length = encoded.value();
+      const std::size_t length = encoded.value() + 1;
       const int written =
           usb_serial_jtag_write_bytes(link.frame_.data(), length, pdMS_TO_TICKS(kWriteWaitMs));
       if (written > 0 && static_cast<std::size_t>(written) < length) {

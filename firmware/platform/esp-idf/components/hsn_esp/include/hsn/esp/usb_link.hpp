@@ -15,9 +15,14 @@ namespace hsn::esp {
  * The USB link (protocol section 10, "USB"): the chip's own USB Serial/JTAG port, which the hub
  * sees under Espressif's USB vendor number (the Olimex board's USB-OTG1 socket, GPIO19 and 20).
  * Each packet is one COBS frame ending in a zero byte, made and read by the core's encode_frame
- * and FrameDecoder. The port is byte-clean: the console is on UART0 and ESP-IDF's secondary
- * console on this port is off (sdkconfig.defaults). The ROM's own boot messages may still reach
- * it at reset ‡; the hub's decoder drops whatever precedes the first zero byte as a bad frame.
+ * and FrameDecoder. The console is on UART0 and ESP-IDF's secondary console on this port is off
+ * (sdkconfig.defaults), but the port is not clean at a reset: the ROM, the bootloader and the
+ * app's early start-up print about 2.9 KB of text here with no zero byte in it (seen on the
+ * bench, 2026-12-01; the ROM's console writes to this port as well,
+ * `ESP_ROM_CONSOLE_OUTPUT_SECONDARY`). So the writer puts a zero byte before each frame as well as
+ * after it: the hub's decoder ends the text there, drops it as one bad frame, and reads the frame
+ * that follows. Without it the first frame after every reset was lost with the text. A decoder
+ * skips the empty frame this makes between two frames (protocol section 10).
  *
  * `up` means a computer is attached (the port receives start-of-frame packets): connect() answers
  * up or down from that at once, and the waiter reports down if the computer goes while up. A
@@ -77,7 +82,8 @@ private:
   bool up_ = false;
   bool down_posted_ = false;
   std::array<std::uint8_t, protocol::kMaxFrameDataSize> decoded_{};
-  std::array<std::uint8_t, protocol::kMaxEncodedFrameSize + 1> frame_{};
+  /** A zero byte, the encoded frame, and its ending zero byte. */
+  std::array<std::uint8_t, protocol::kMaxEncodedFrameSize + 2> frame_{};
   std::array<std::uint8_t, protocol::kMaxFrameDataSize> sending_{};
 };
 
