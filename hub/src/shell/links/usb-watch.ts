@@ -1,15 +1,16 @@
 /**
  * Opening serial ports on sight (hub-design.md section 3, "Serial links"; protocol.md §10): a
  * port with Espressif's USB vendor number, and every path given with `--serial <path>` (the
- * bench's pseudo-terminals). The ports are listed once at start and again only when a watched
- * folder changes (`/dev`, and the folder of each `--serial` path), never on a timer, because
- * listing ports on Linux asks udev and costs a Pi real time ‡.
+ * bench's pseudo-terminals). After the startup listing, Linux watches `/dev` and macOS reads its
+ * names every two seconds because Bun's folder watch misses changes there. A changed set of
+ * `cu.` names triggers a macOS listing. Other `--serial` folders use folder watches, and Windows
+ * uses registry notifications.
  */
 import type { FSWatcher } from "node:fs";
 import { dirname } from "node:path";
 import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
 import type { HubError } from "../../core/model/errors.ts";
-import { stopWatching, watchFolder } from "../safe/fs.ts";
+import { readFolderNames, stopWatching, watchFolder } from "../safe/fs.ts";
 import { listSerialPorts } from "../safe/serial.ts";
 import { watchWindowsSerial, WINDOWS_SERIAL } from "../safe/serial-windows.ts";
 import type { LinkError } from "../../ports/links.ts";
@@ -20,6 +21,17 @@ export const ESPRESSIF_VENDOR_ID = "303a";
 /** Where new serial devices appear (Linux and macOS). */
 export const DEVICE_FOLDER = "/dev";
 
+const DEVICE_POLL_MS = 2_000;
+
+/** Runs a folder check at each interval and returns the function that cancels it. */
+function repeatDeviceCheck(check: () => void, intervalMs: number): () => void {
+  const timer = setInterval(check, intervalMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+  };
+}
+
 /** What the watcher opens and how it reports failures. */
 export interface UsbWatchOptions {
   /** The paths given with `--serial`, opened whether or not they are Espressif's. */
@@ -28,7 +40,13 @@ export interface UsbWatchOptions {
   readonly folders?: readonly string[];
   /** Lists the system's ports; `listSerialPorts` by default (tests give their own). */
   readonly list?: typeof listSerialPorts;
-  /** Told of every failure: a list, a watch or an open that failed. Recorded by the caller. */
+  /** Selects macOS folder polling; defaults to the host platform. */
+  readonly platform?: NodeJS.Platform;
+  /** Reads directory entry names for macOS polling. */
+  readonly readDeviceNames?: typeof readFolderNames;
+  /** Schedules macOS folder reads and returns a function that cancels them. */
+  readonly repeatDeviceCheck?: typeof repeatDeviceCheck;
+  /** Reports a failed port listing, folder watch or read, or port open. */
   readonly failed: (error: HubError) => void;
   /** The Windows watcher has armed its first registry notice. */
   readonly started?: () => void;
@@ -45,6 +63,7 @@ export class UsbWatch {
   readonly #serial: PortOpener;
   readonly #options: UsbWatchOptions;
   readonly #watchers: FSWatcher[] = [];
+  #cancelDeviceCheck: (() => void) | undefined;
   #scanning: Promise<void> | undefined;
   #again = false;
   #windows: { close(): Promise<void> } | undefined;
@@ -91,8 +110,13 @@ export class UsbWatch {
       DEVICE_FOLDER,
       ...this.#options.extraPaths.map((p) => dirname(p)),
     ];
-    const watched = [...new Set(folders)].map((folder) =>
-      watchFolder(
+    const platform = this.#options.platform ?? process.platform;
+    const watched = [...new Set(folders)].map((folder) => {
+      if (platform === "darwin" && folder === DEVICE_FOLDER) {
+        this.#cancelDeviceCheck ??= this.#pollDeviceFolder();
+        return ok(undefined);
+      }
+      return watchFolder(
         folder,
         () => {
           this.scan();
@@ -100,8 +124,8 @@ export class UsbWatch {
         this.#options.failed,
       ).map((watcher) => {
         this.#watchers.push(watcher);
-      }),
-    );
+      });
+    });
     // What is there now, watched or not: `--serial` paths open with `--no-usb-watch` too.
     this.scan();
     return watched;
@@ -112,6 +136,8 @@ export class UsbWatch {
       this.#stopped = true;
       this.#closed = this.#windows?.close();
     }
+    this.#cancelDeviceCheck?.();
+    this.#cancelDeviceCheck = undefined;
     for (const watcher of this.#watchers.splice(0)) {
       stopWatching(watcher).match(
         () => undefined,
@@ -147,6 +173,28 @@ export class UsbWatch {
   async settled(): Promise<void> {
     if (this.#closed !== undefined) await this.#closed;
     while (this.#scanning !== undefined) await this.#scanning;
+  }
+
+  /** Takes a baseline before the startup scan and scans again when the call-out names change. */
+  #pollDeviceFolder(): () => void {
+    const readNames = this.#options.readDeviceNames ?? readFolderNames;
+    /** Takes a snapshot of call-out names and reports a read failure without changing the baseline. */
+    const read = () =>
+      readNames(DEVICE_FOLDER).match(
+        (names) => new Set(names.filter((name) => name.startsWith("cu."))),
+        (error) => {
+          this.#options.failed(error);
+          return undefined;
+        },
+      );
+    let previous = read();
+    return (this.#options.repeatDeviceCheck ?? repeatDeviceCheck)(() => {
+      const next = read();
+      if (next === undefined) return;
+      const before = previous;
+      previous = next;
+      if (before?.size !== next.size || [...next].some((name) => !before.has(name))) this.scan();
+    }, DEVICE_POLL_MS);
   }
 
   #scanOnce(): ResultAsync<void, never> {

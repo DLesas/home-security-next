@@ -1,20 +1,26 @@
 /**
  * The send queue's limit (hub-design.md section 3: a link whose queue passes 64 frames drops the
- * newest and reports it), opening serial ports on sight with no polling (section 3), and the
+ * newest and reports it), opening serial ports on sight (section 3), and the
  * bench's lockstep link (section 11).
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { err, errAsync, ok, okAsync, type Result, ResultAsync } from "neverthrow";
+import type { HubError } from "../../../src/core/model/errors.ts";
 import type { HubEvent } from "../../../src/core/model/events.ts";
 import { type LinkId, linkId, type SendRef, sendRef } from "../../../src/core/model/ids.ts";
 import type { LinkError } from "../../../src/ports/links.ts";
 import { LockstepLinks } from "../../../src/shell/links/lockstep.ts";
 import { SEND_QUEUE_LIMIT, SendQueue } from "../../../src/shell/links/queue.ts";
 import { LinkRegistry } from "../../../src/shell/links/registry.ts";
-import { type PortOpener, UsbWatch } from "../../../src/shell/links/usb-watch.ts";
+import {
+  DEVICE_FOLDER,
+  type PortOpener,
+  UsbWatch,
+  type UsbWatchOptions,
+} from "../../../src/shell/links/usb-watch.ts";
 import { linkError } from "../../../src/shell/safe/link-error.ts";
 
 async function until(condition: () => boolean, ms = 2000): Promise<void> {
@@ -137,6 +143,109 @@ describe("opening serial ports on sight", () => {
       failed: () => undefined,
     });
     expect(watch.start().map((r) => r.isErr())).toEqual([true]);
+  });
+
+  /** Starts macOS discovery with a manually advanced timer and fake directory and port listings. */
+  async function darwinWatch(initial: readonly string[] = []) {
+    let check: (() => void) | undefined;
+    const readDeviceNames = mock<NonNullable<UsbWatchOptions["readDeviceNames"]>>(() =>
+      ok(initial),
+    );
+    const repeat = mock<NonNullable<UsbWatchOptions["repeatDeviceCheck"]>>((callback) => {
+      check = callback;
+      return () => {
+        check = undefined;
+      };
+    });
+    const ports = opener();
+    const list = mock<NonNullable<UsbWatchOptions["list"]>>(() => okAsync([]));
+    const failed = mock<UsbWatchOptions["failed"]>(() => undefined);
+    const watch = new UsbWatch(ports, {
+      extraPaths: [],
+      folders: [DEVICE_FOLDER],
+      platform: "darwin",
+      readDeviceNames,
+      repeatDeviceCheck: repeat,
+      list,
+      failed,
+    });
+    expect(watch.start().map((result) => result.isOk())).toEqual([true]);
+    await watch.settled();
+    return {
+      watch,
+      ports,
+      list,
+      failed,
+      repeat,
+      readDeviceNames,
+      /** Advances one interval and waits for any resulting scan. */
+      tick: async () => {
+        check?.();
+        await watch.settled();
+      },
+    };
+  }
+
+  test("a new macOS call-out name triggers exactly one scan and opens the listed port", async () => {
+    const { list, ports, repeat, readDeviceNames, tick } = await darwinWatch(["cu.existing"]);
+    expect(repeat).toHaveBeenCalledTimes(1);
+    expect(repeat).toHaveBeenCalledWith(expect.any(Function), 2_000);
+    expect(readDeviceNames.mock.calls).toEqual([[DEVICE_FOLDER]]);
+    expect(list).toHaveBeenCalledTimes(1);
+    list.mockReturnValue(okAsync([{ path: "/dev/cu.new", vendorId: "303a" }]));
+    readDeviceNames.mockReturnValue(ok(["cu.existing", "cu.new"]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(ports.opened).toEqual(["/dev/cu.new"]);
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  test("macOS scans only when the call-out set changes, even at the same size", async () => {
+    const { list, readDeviceNames, tick } = await darwinWatch(["cu.first", "cu.second"]);
+    readDeviceNames.mockReturnValue(ok(["cu.second", "tty.usb", "cu.first"]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(1);
+    readDeviceNames.mockReturnValue(ok(["cu.second", "cu.replacement"]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  test("macOS scans when a name is removed and when the same name returns", async () => {
+    const { list, readDeviceNames, tick } = await darwinWatch(["cu.returning"]);
+    readDeviceNames.mockReturnValue(ok([]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    readDeviceNames.mockReturnValue(ok(["cu.returning"]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  test("stopping macOS discovery cancels the timer and ends directory reads", async () => {
+    const { watch, list, readDeviceNames, tick } = await darwinWatch();
+    await tick();
+    expect(readDeviceNames).toHaveBeenCalledTimes(2);
+    watch.stop();
+    readDeviceNames.mockReturnValue(ok(["cu.after-stop"]));
+    await tick();
+    expect(readDeviceNames).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  test("macOS reports a failed read and keeps checking against the last successful read", async () => {
+    const { list, failed, readDeviceNames, tick } = await darwinWatch(["cu.first"]);
+    const failure: HubError = { kind: "link", origin: "test", message: "directory read failed" };
+    readDeviceNames.mockReturnValueOnce(err(failure));
+    await tick();
+    expect(failed.mock.calls).toEqual([[failure]]);
+    expect(list).toHaveBeenCalledTimes(1);
+    await tick();
+    expect(readDeviceNames).toHaveBeenCalledTimes(3);
+    expect(list).toHaveBeenCalledTimes(1);
+    readDeviceNames.mockReturnValue(ok(["cu.new"]));
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(failed).toHaveBeenCalledTimes(1);
   });
 });
 

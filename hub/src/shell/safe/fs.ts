@@ -222,6 +222,13 @@ export function folderNames<K extends HubErrorKind>(
   );
 }
 
+/** Reads directory entry names for link discovery, reporting every read error. */
+export function readFolderNames(path: string): Result<readonly string[], HubError> {
+  return attempt({ kind: "link", origin: "shell/safe/fs" }, `list ${path}`, () =>
+    readdirSync(path),
+  );
+}
+
 /** Copies a file, replacing the target. */
 export function copyFile<K extends HubErrorKind>(
   caller: FsCaller<K>,
@@ -292,8 +299,7 @@ export function listenUnixSocket<K extends HubErrorKind>(
 }
 
 /**
- * Watches `folder` for new and removed entries (section 3: the hub watches `/dev` rather than
- * listing ports on a timer). A watcher that fails later calls `failed` and stops.
+ * Watches `folder` for new and removed entries. A watcher that fails later calls `failed` and stops.
  */
 export function watchFolder(
   folder: string,
