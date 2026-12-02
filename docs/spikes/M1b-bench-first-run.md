@@ -197,6 +197,39 @@ Fault 3 (the silent board) did not come back in this run.
 
 **Fault 4 fixed and run a third time.** Commit `443baaf` on the same branch makes the runner serve one due timer after a packet when a timer was already due ([runner.cpp](../../firmware/core/src/device/runner.cpp), `deliver`). With that build on the board, a 0.1.3 image downloaded in about 12 seconds with no restart and no dropped packet, passed its hash check 4 seconds later, and installed. The only restart was the install itself, with no fatal error stored. The trial then ended as before: with no radio the gateway does not confirm.
 
+### The radio wired to the gateway (2026-12-02)
+
+One Wio-SX1262 board with its antenna, wired to the gateway board with the 11 wires above, female-to-female, no breadboard. The radio board is not printed with J1 and J2; its pins carry their signal names, so it was wired by name. Two cables: USB-OTG1 for the hub and USB-UART1 for the console.
+
+| Check | Seen |
+| --- | --- |
+| First boot | `board olimex-esp32-s3-devkit-lipo+wio-sx1262`, `radio ready`, `key loaded`. No `radio did not configure`, so the TCXO and regulator settings hold (‡ 2, ‡ 3) |
+| Receive | The `receive failed 3` line that came once a second with no radio is gone. No warning or error line on the console in the whole run |
+| Status | The gateway's status now carries a noise reading: -88 dBm, twice, 50 seconds apart |
+| Update | Image 3 (0.1.3) rolled out to the board on the fixed 0.1.0. From `rollout start` to `confirmed` took 22 seconds. One restart, the install; the board came up on 0.1.3 with `radio ready` and the hub shows 0.1.3 |
+
+So step 2 passes on this board, and the trial now ends the right way: with its radio receiving, the gateway confirms the new image and keeps it.
+
+**Channel survey.** The site had no channel chosen, so `hsn site survey` was run with this one gateway. It took 7 minutes 12 seconds: the hub sent new settings for each channel in turn and read five statuses on each. Give the command no short `--timeout`; its own limit is 10 minutes.
+
+| Channel | Median noise | Highest |
+| --- | --- | --- |
+| 868.1 MHz | -96 dBm | -95 dBm |
+| 868.3 MHz | -88 dBm | -88 dBm |
+| 868.5 MHz | -86 dBm | -85 dBm |
+
+The hub chose 868.1 MHz and left the gateway on it. The five readings on each channel were identical, so the source is steady. The board sat beside the computer and the Wi-Fi router; the survey has not been repeated with the board moved away, so whether the 8 to 10 dB on the upper two channels comes from the desk or from the board itself is not known.
+
+**Power set to 14 dBm.** `hsn gateway set gateway1 power=14 siren-power=14` gave settings version 6, and the board's next status carried version 6. The site's own figures stay at 22 dBm (`hsn site show`): they come from the hub's rules, no command changes them, a new gateway starts from them, and the hub's estimate of a sensor's reply rate uses them.
+
+This change was made on a wrong reading and is not needed for the rules. A gateway sends only on 869.525 MHz (D104), where the limit is 27 dBm, and 22 dBm there is the design: the faster reply rates assume it (D108). The 14 dBm limit is for what sensors send on 868.1, 868.3 and 868.5 MHz. Both powers were set back to 22 dBm the same day (settings version 7, reported by the board).
+
+**Fault 5: the hub on the Mac did not open a board plugged in while it ran.** The gateway's cable was pulled at 15:13 UTC; the hub marked it offline one minute later and raised `gateway_offline`, as it should. The board came back at about 15:20 through a different USB socket of the Mac, so with a new name (`/dev/cu.usbmodem1101`, before `/dev/cu.usbmodem101`). For over two minutes the hub did not open the port: `hsn usb list` said `no USB boards`, nothing held the port open, and no failure was recorded. Restarting the hub found the board at once and the session came up in seconds. The hub is meant to list the ports again when `/dev` changes ([usb-watch.ts](../../hub/src/shell/links/usb-watch.ts)). Not known: whether the watch on `/dev` never fires on macOS, or whether only a new port name is missed; yesterday's board resets on an unchanged name were picked up within a second. Not tried on Windows, which has its own watcher.
+
+**Fault 5 fixed and tried.** Branch `hub-usb-plug-detect` (commit `6b932c1`): on macOS the hub reads the names in `/dev` every 2 seconds and lists the ports again when the `cu.` names change; Linux and Windows are unchanged. With that hub running, the gateway's cable was pulled and plugged into another socket of the Mac. The port came back as `/dev/cu.usbmodem101`, the hub sent `Identify` to it with no restart, and the session was proven 0.3 seconds later.
+
+With the console cable out and the board on the other socket, the noise on 868.1 MHz read -101 dBm (highest -96), 5 dB lower than during the survey.
+
 ## What these parts cannot test
 
 - Pairing and firmware transfer over Bluetooth (no display to show the code).
