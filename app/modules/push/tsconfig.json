@@ -1,5 +1,5 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": { "types": ["bun", "node"] },
-  "include": ["vectors.ts"]
+  "include": ["vectors.ts", "bridge.test.ts"]
 }
