@@ -109,11 +109,13 @@ function settle(ctx: Context, slice: SensorsSlice, entry: SensorEntry): SensorsS
 /**
  * What one accepted packet needs in answer: a reply, or nothing (section 8, "When to reply").
  * `heldUnits` is the correction the sensor holds with the version the packet names, as it was
- * before this packet changed any setting.
+ * before this packet changed any setting. `before` keeps the reply rate history from before
+ * the close may have added an armed version.
  */
 function planReply(
   ctx: Context,
   entry: SensorEntry,
+  before: SensorEntry,
   accepted: Accepted,
   heldUnits: number,
 ): Result<Outgoing | "skipped" | undefined, CoreFault> {
@@ -179,7 +181,8 @@ function planReply(
   const atSendRate = isLog
     ? entry.status?.listeningAtSendRate === true
     : isStatus(message) && message.flags.listeningAtSendRate;
-  const rate = replyRateFor(entry, named, atSendRate, following, arrival);
+  const rateEntry = entry.config.arm === before.config.arm ? entry : before;
+  const rate = replyRateFor(rateEntry, named, atSendRate, following, arrival);
   const arrivalRate = isKnownRate(arrival.dataRate) ? arrival.dataRate : entry.config.sendRate;
   // Only a reply to Started names a next heartbeat: the early one, at least 30 s ‡ after it.
   const tenths =
@@ -241,7 +244,7 @@ function onAccepted(slice: SensorsSlice, accepted: Accepted, ctx: Context): Step
       announcing !== undefined && announcing.version === named
         ? announcing.correctionUnits
         : entry.config.correctionUnits;
-    const planned = planReply({ ...ctx, view }, observed.entry, accepted, heldUnits);
+    const planned = planReply({ ...ctx, view }, observed.entry, entry, accepted, heldUnits);
     return planned.andThen((plan): Step => {
       const before = [...observed.out, ...writes];
       if (plan === undefined) return ok({ slice: observedSlice, out: before });

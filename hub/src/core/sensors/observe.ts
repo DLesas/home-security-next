@@ -10,9 +10,11 @@
  */
 import { ok, type Result } from "neverthrow";
 import { type Message, MessageType } from "@hsn/protocol";
+import { armState } from "../alarm/view.ts";
 import type { CoreFault } from "../model/errors.ts";
 import type { Context } from "../model/handler.ts";
 import type { Arrival, Internal } from "../model/messages.ts";
+import { ArmState } from "../model/rows.ts";
 import { monoAfterMs } from "../model/time.ts";
 import { siteRow } from "../site/view.ts";
 import { correctionProposal } from "../slots/view.ts";
@@ -165,7 +167,18 @@ export function observe(
           },
   };
   return settingsChange(ctx, heard, status, arrival, following).map(({ change, fasterFrom }) => {
-    const applied = changeConfig(ctx, heard.config, change);
+    // Alarm has handled this close, but its armedChanged message is still queued.
+    const rearmed =
+      message.type === MessageType.DoorChanged &&
+      !message.flags.doorOpen &&
+      (entry.config.arm === ArmState.WaitsForCloseAfterArming ||
+        entry.config.arm === ArmState.WaitsForCloseAfterAlarm) &&
+      armState(ctx.view, entry.device) === ArmState.Armed;
+    const applied = changeConfig(
+      ctx,
+      heard.config,
+      rearmed ? { ...change, arm: ArmState.Armed } : change,
+    );
     return {
       entry: { ...heard, config: applied.config, fasterFrom },
       out: [],
