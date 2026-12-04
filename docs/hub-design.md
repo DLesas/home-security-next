@@ -459,7 +459,7 @@ One file, `hub.db`, in the hub's data folder, readable only by the hub's account
 
 | Table | Columns | Key |
 | --- | --- | --- |
-| `devices` | `id`, `address`, `role`, `name`, `chip_id` blob, `firmware` (major·65,536 + minor·256 + patch), `development`, `state` (0 provisioning, 1 paired, 2 contacted, 3 reset by its owner, 4 removed, 5 left behind by a forced move: must be paired again), `added_ms`, `removed_ms` | `id`; unique `address`, unique `name`. Device 0 is the hub itself |
+| `devices` | `id`, `address`, `role`, `name`, `chip_id` blob, `firmware` (major·65,536 + minor·256 + patch), `development`, `state` (0 provisioning, 1 paired, 2 contacted, 3 reset by its owner, 4 removed, 5 left behind by a forced move: must be paired again, 6 removing: removed by a person and still to be told, its key kept, D149), `added_ms`, `removed_ms` (while removing, when the removal began) | `id`; unique `address`, unique `name`. Device 0 is the hub itself |
 | `device_keys` | `device_id`, `key` blob(16) | `device_id`. Kept apart so no query of `devices` reads a key |
 | `send_counters` | `device_id`, `resume_point` | `device_id` |
 | `hub_keys` | `signing_private` (PKCS #8), `signing_public` blob(64), `identity` blob(8) | single row |
@@ -543,6 +543,7 @@ Exact, so a program reading the records never guesses. Integers are as stored; "
 | `damaged_packets` | the gateway | packets that failed the CRC over the window | received, then failed, u16 LE each; 4 bytes |
 | `device_started` | the device | the reset cause, as the Started packet carries it (§6, Started); the last fatal error is in that packet's `rx` row, the cause | — |
 | `sensor_silent` | the sensor | the n of D107 it was judged by | — |
+| `device_told_removed`, `device_removal_unconfirmed` | the device | — | — |
 | `poor_link` | the sensor | the loss over 7 days, parts per thousand | — |
 | `move_requested` | — | the move's number (`site.move_id`) | the target as a reply's next settings carry it (§6, Reply): the channel, then the rate, one byte each, 0xFF for one that stays; 2 bytes. The actor is in the cause's `commands` row |
 | `move_confirmed`, `move_unconfirmed`, `move_forced`, `move_stalled`, `device_followed` | the device | the move's number | — |
@@ -823,7 +824,7 @@ The site module owns the move. Its state, all written now (section 5): the move'
   - *Proof.* A candidate is proven by the first packet bound to it that the hub accepts: Started, a status, a forwarded packet, a transmit result, interference, log entries. A gateway sends Started straight after the settings only once per start-up (FD 7), so one that merely reconnected (a Wi-Fi drop, the hub's restart) proves its session with its next status or forward. On proof the candidate becomes the live session; the requests in flight on the old one get "no result"; the old live link and the other candidates' links are closed; `gatewayUp` goes to the other modules; and the proving packet is handled like any other (a forwarded door report is accepted and acted on). Recorded: the proving packet's own row, `gateway_session_proven` (value: its counter), one `gateway_link_closed` (value 0) for each link closed, and the "no result" `tx` rows.
   - *An unproven candidate is closed* only while another session of the gateway is live, after the gateway's status interval and 10 s ‡, by which a gateway on that session would have sent a status. Recorded: `gateway_link_closed` (value 1). While no session is live (after the hub's start, or after the live link closed), candidates are never closed by time: they wait until one is proven or their link closes, and the first proven wins.
   - *Silence* does not end a session: a gateway with nothing for 60 s is offline (D97, `gateway_offline`) and no route uses it, but its session stays, and the next packet it sends on it brings it back (`gatewayUp`) and is handled in full.
-  - *Removing* a gateway closes all its links; that is recorded by `device_removed`.
+  - *Removing* a gateway sends it Removed (0x85) on its connection and then closes all its links (D149); that is recorded by `device_removed`. A gateway that stays plugged in by USB is not added again by itself: only `hsn usb add`, or unplugging it and plugging it in again, adds it.
   (Closing an unproven candidate after 10 s whatever else was live, as this said before, cut off a reconnected gateway whose first status was 30 s away, with the door reports it forwarded meanwhile.)
 - Settings go after every welcome, after any status that names another version, and on every change.
 
