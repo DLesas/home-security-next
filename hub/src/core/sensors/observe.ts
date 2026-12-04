@@ -142,7 +142,14 @@ export function observe(
   const { message, arrival, counter, newest } = accepted;
   const rules = ctx.deps.rules;
   const counted = countLoss(ctx, entry, counter, newest, message.type === MessageType.Started);
-  if (!newest) return ok({ entry: counted, out: [], changed: false });
+  if (!newest) {
+    // Even a late accepted packet proves contact during the period after a gateway returns.
+    const heard =
+      typeof entry.gatewaySilence === "number"
+        ? { ...counted, heardAt: ctx.now.mono, gatewaySilence: undefined }
+        : counted;
+    return ok({ entry: heard, out: [], changed: false });
+  }
   const status = isStatus(message) ? message : undefined;
   const snr =
     arrival.path === "lora"
@@ -154,6 +161,7 @@ export function observe(
     ...counted,
     snr,
     heardAt: ctx.now.mono,
+    gatewaySilence: undefined,
     heardRate: arrival.path === "lora" ? arrival.dataRate : counted.heardRate,
     silent: false,
     // A restarted sensor has lost its slot until a reply gives it one again (section 8).

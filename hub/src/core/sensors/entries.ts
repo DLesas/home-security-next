@@ -198,7 +198,8 @@ export function withSilenceTimer(
   const key = { module: "sensors", kind: "silence", sensor: entry.device } as const;
   if (entry.silent || isLeftBehind(ctx.view, entry.device)) return clearTimer(timers, key);
   const rules = ctx.deps.rules;
-  const normal = silentAt(rules, entry.heardAt, entry.missed, realIntervalMs(entry));
+  const from = typeof entry.gatewaySilence === "number" ? entry.gatewaySilence : entry.heardAt;
+  const normal = silentAt(rules, from, entry.missed, realIntervalMs(entry));
   const held = silenceHeldUntil(ctx.view, rules, entry.device, (rate) =>
     effectiveIntervalMs(entry.config.heartbeatUnits, rate),
   );

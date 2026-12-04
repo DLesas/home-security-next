@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { MessageType, toHex } from "@hsn/protocol";
+import { sensorSilenceHeldBack } from "../../../../src/core/gateways/view.ts";
 import { Rekey } from "../../../../src/core/model/rows.ts";
 import { doorOpen, heartbeat, MINUTE, RekeyHub, SECOND } from "./support.ts";
 
@@ -15,6 +16,58 @@ import { doorOpen, heartbeat, MINUTE, RekeyHub, SECOND } from "./support.ts";
 function count(hub: RekeyHub, kind: Parameters<RekeyHub["decisions"]>[0], device?: number) {
   return hub.decisions(kind, device === undefined ? undefined : (device as never)).length;
 }
+
+/** Advances the hub while the sole gateway continues reporting normally. */
+function advanceWithGateway(hub: RekeyHub, until: number): void {
+  const interval = (hub.rules.silence.gatewayOfflineMs / 2) * 1000;
+  while (hub.now < until) {
+    hub.advance(Math.min(interval, until - hub.now));
+    const status = hub.members.gateway.status() ?? expect.unreachable("gateway has no session");
+    hub.gatewayFrame(status);
+  }
+}
+
+describe("sensor silence after its only gateway returns", () => {
+  test.each(["no packet", "a newer packet", "a late accepted packet"])(
+    "gives a full period with %s",
+    async (packet) => {
+      const hub = await RekeyHub.create();
+      const front = hub.members.sensors[0] ?? expect.unreachable("no sensor");
+      const gateway = hub.members.gateway.id;
+      expect(hub.command({ kind: "arm", sensors: [front.name], continue: false })?.ok).toBe(true);
+      const late = front.packet(heartbeat());
+      hub.radio(front.packet(heartbeat()));
+      const first = hub.loop.state.sensors.timers.find(
+        (t) => t.key.kind === "silence" && t.key.sensor === front.id,
+      );
+      const period = (first?.at ?? expect.unreachable("no silence check")) - hub.now;
+
+      hub.advance(period);
+      expect(hub.decisions("gateway_offline", gateway)).toHaveLength(1);
+      expect(sensorSilenceHeldBack(hub.loop.state, front.id, hub.rules)).toBe(true);
+      expect(hub.decisions("sensor_silent", front.id)).toHaveLength(0);
+      const next = hub.loop.state.sensors.timers.find(
+        (t) => t.key.kind === "silence" && t.key.sensor === front.id,
+      );
+      const recoveredCheck = next?.at ?? expect.unreachable("no deferred check");
+
+      hub.advance(recoveredCheck - hub.now - 12 * SECOND);
+      hub.reconnectGateway();
+      expect(sensorSilenceHeldBack(hub.loop.state, front.id, hub.rules)).toBe(false);
+      hub.advance(12 * SECOND);
+      expect(hub.decisions("sensor_silent", front.id)).toHaveLength(0);
+
+      if (packet !== "no packet") {
+        advanceWithGateway(hub, recoveredCheck + period / 2);
+        hub.radio(packet === "a late accepted packet" ? late : front.packet(heartbeat()));
+      }
+      advanceWithGateway(hub, recoveredCheck + period - 1);
+      expect(hub.decisions("sensor_silent", front.id)).toHaveLength(0);
+      advanceWithGateway(hub, recoveredCheck + period);
+      expect(hub.decisions("sensor_silent", front.id)).toHaveLength(packet === "no packet" ? 1 : 0);
+    },
+  );
+});
 
 describe("a sensor's key change", () => {
   test("restore, an old-key door report replayed, the change, a real opening", async () => {

@@ -53,8 +53,10 @@ export interface SensorEntry {
   readonly snr: readonly SnrSample[];
   /** The reply rate may go faster again from here (6 hours ‡ after a faster change or a bit 7). */
   readonly fasterFrom: Mono | undefined;
-  /** The newest accepted packet, or the hub's start, whichever is later (D107). */
+  /** The packet silence counts from, or the hub's start before it hears one (D107). */
   readonly heardAt: Mono;
+  /** The last check was held back, or when a full period began after that hold ended (D97). */
+  readonly gatewaySilence?: "heldBack" | Mono | undefined;
   /** The rate the newest accepted packet arrived at, for the real interval (§7). */
   readonly heardRate: number | undefined;
   /** D107's n, chosen daily. */

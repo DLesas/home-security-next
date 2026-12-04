@@ -572,16 +572,19 @@ function onSilence(slice: SensorsSlice, sensor: DeviceId, ctx: Context): Step {
   // it is looked at again an interval later.
   if (sensorSilenceHeldBack(ctx.view, sensor, ctx.deps.rules)) {
     return unchanged({
-      ...slice,
+      ...withEntry(slice, { ...entry, gatewaySilence: "heldBack" }),
       timers: setTimer(timers, key, monoAfterMs(ctx.now.mono, realIntervalMs(entry))),
     });
+  }
+  if (entry.gatewaySilence === "heldBack") {
+    return unchanged(settle(ctx, slice, { ...entry, gatewaySilence: ctx.now.mono }));
   }
   return decisionMessage(
     ctx,
     { kind: "sensor_silent", device: sensor, cause: null, value: entry.missed },
     "now",
   ).map((recorded) => ({
-    slice: { ...withEntry(slice, { ...entry, silent: true }), timers },
+    slice: { ...withEntry(slice, { ...entry, silent: true, gatewaySilence: undefined }), timers },
     out: [recorded],
   }));
 }
