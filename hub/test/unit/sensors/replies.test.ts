@@ -153,6 +153,35 @@ describe("event replies (section 8)", () => {
     expect(reply?.countdownRemainingSeconds).toBe(28);
   });
 
+  test("a late opening from before arming gets the waiting version in its own reply", () => {
+    const { b } = bench(
+      { version: 12 },
+      5,
+      standIns({ alarm: MODULES.alarm.handle, control: MODULES.control.handle }),
+    );
+    const device = b.sensors[0]?.device ?? expect.unreachable("no sensor");
+    expect(b.world.advanceTo(mono(20 * SECOND)).isOk()).toBe(true);
+    b.command({ kind: "arm", sensors: "all", continue: false });
+    expect(armState(b.world.state, device)).toBe(ArmState.Armed);
+    b.hear(b.seal(0, heartbeat({ settingsVersion: 12 }), 100), mono(21 * SECOND), 5);
+    const previous = replyOf(b, 0, 100);
+    expect(previous?.flags.armed).toBe(true);
+    const held = previous?.settingsVersion ?? 0;
+
+    b.hear(b.seal(0, door(true, 10, held), 101), mono(25 * SECOND), 5);
+
+    expect(armState(b.world.state, device)).toBe(ArmState.WaitsForCloseAfterArming);
+    expect(b.stand.radioOuts).toHaveLength(2);
+    expect(replyOf(b, 1, 101)).toMatchObject({
+      flags: { armed: false, countdownStarted: false },
+      settingsVersion: held + 1,
+    });
+    expect(b.world.state.sensors.sensors.get(device)?.config).toMatchObject({
+      arm: ArmState.WaitsForCloseAfterArming,
+      version: held + 1,
+    });
+  });
+
   test.each([
     ["arming with --continue", ArmState.WaitsForCloseAfterArming],
     ["an alarm that ended", ArmState.WaitsForCloseAfterAlarm],

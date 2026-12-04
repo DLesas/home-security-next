@@ -110,7 +110,7 @@ function settle(ctx: Context, slice: SensorsSlice, entry: SensorEntry): SensorsS
  * What one accepted packet needs in answer: a reply, or nothing (section 8, "When to reply").
  * `heldUnits` is the correction the sensor holds with the version the packet names, as it was
  * before this packet changed any setting. `before` keeps the reply rate history from before
- * the close may have added an armed version.
+ * the door report may have changed arming.
  */
 function planReply(
   ctx: Context,
