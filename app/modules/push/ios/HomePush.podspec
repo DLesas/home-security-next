@@ -10,5 +10,7 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'Expo'
+  s.dependency 'ExpoNotifications'
   s.source_files = 'App/*.swift', 'Shared/*.swift'
 end

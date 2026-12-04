@@ -11,6 +11,7 @@ import type {
   AlertPermissionAnswer,
   AlertPermissionResult,
 } from "./alert-permission-types";
+import { canAskForCriticalAlerts } from "./push-device.native";
 import { secureItems } from "./vault-items.native";
 
 const askedItem = "notifications.asked";
@@ -35,7 +36,11 @@ async function read(): AlertPermissionResult {
 
 /** Requests the permission once and keeps Android's answer across restarts. */
 async function ask(): AlertPermissionResult {
-  const settings = await requestPermissionsAsync().catch(() => undefined);
+  const settings = await requestPermissionsAsync(
+    canAskForCriticalAlerts
+      ? { ios: { allowAlert: true, allowBadge: true, allowSound: true, allowCriticalAlerts: true } }
+      : undefined,
+  ).catch(() => undefined);
   if (!settings) return failed;
   if (Platform.OS === "android") await secureItems.set(askedItem, "1");
   const value: AlertPermissionAnswer =

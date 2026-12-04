@@ -10,6 +10,7 @@ struct HomeState: Codable {
   var seq: Int64?
   var relay: String?
   var shown: [Int64] = []
+  var actions: [String: ActionReceipt]?
 }
 
 struct PushState: Codable {
@@ -159,6 +160,20 @@ struct PushStore {
       var value = try state()
       value.names = names
       try save(value)
+    }
+  }
+
+  /// Consumes a button minted by the extension and returns its authenticated home.
+  func claimAction(tag: String, request: String, nonce: String, action: String) throws -> String? {
+    guard let hub = tag.split(separator: "/").first.map(String.init) else { return nil }
+    return try locked {
+      var value = try state()
+      guard
+        value.homes[hub]?.claimAction(tag: tag, request: request, nonce: nonce, action: action)
+          == true
+      else { return nil }
+      try save(value)
+      return hub
     }
   }
 

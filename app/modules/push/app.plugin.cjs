@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { withXcodeProject } = require("expo/config-plugins");
+const { withEntitlementsPlist, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 
 const targetName = "HomePushService";
 const placeholder = "Open the app to see this alert.";
@@ -74,9 +74,23 @@ function addSources(project, swift, target, group) {
   }
 }
 
+/** Applies push capabilities to the generated app entitlements. */
+function withPushEntitlements(config) {
+  const entitled = withEntitlementsPlist(config, (mod) => {
+    mod.modResults["aps-environment"] = config.ios.infoPlist.HomePushAPNsEnvironment;
+    mod.modResults["com.apple.developer.usernotifications.time-sensitive"] = true;
+    return mod;
+  });
+  return withInfoPlist(entitled, (mod) => {
+    mod.modResults.HomePushCriticalAlerts =
+      config.ios.entitlements?.["com.apple.developer.usernotifications.critical-alerts"] === true;
+    return mod;
+  });
+}
+
 /** Copies the extension and its resources before adding the target to the project. */
 module.exports = (config, info) =>
-  withXcodeProject(config, (mod) => {
+  withXcodeProject(withPushEntitlements(config), (mod) => {
     const { projectRoot, platformProjectRoot } = mod.modRequest;
     const service = path.join(platformProjectRoot, targetName);
     const source = path.join(projectRoot, "modules", "push", "ios");

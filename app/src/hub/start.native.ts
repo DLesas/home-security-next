@@ -20,7 +20,7 @@
  */
 import { DEPLOYMENT, defaultRelayUrl } from "@hsn/deployment";
 import * as Linking from "expo-linking";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 import { pushLifecycle } from "./push";
 import { hasPushBridge, pushStorage, pushTokens } from "../platform/push-device.native";
 import * as phoneKeys from "../platform/keys.native";
@@ -105,11 +105,10 @@ function sharedPhone() {
   return (shared ??= nativePhone());
 }
 
-if (Platform.OS === "android")
-  installPushAction((hub, deadline) => {
-    const { phone, deps } = sharedPhone();
-    return disarmFromNotification(hub, deadline, phone.records, deps);
-  });
+installPushAction((hub, deadline) => {
+  const { phone, deps } = sharedPhone();
+  return disarmFromNotification(hub, deadline, phone.records, deps);
+});
 
 export function startClient(): StartedClient {
   const { phone } = sharedPhone();

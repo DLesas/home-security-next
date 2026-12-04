@@ -3,11 +3,12 @@ import { requireOptionalNativeModule } from "expo";
 import { getDevicePushTokenAsync } from "expo-notifications/build/getDevicePushTokenAsync";
 import { addPushTokenListener } from "expo-notifications/build/TokenEmitter";
 import { nativeTokenSource, hasStoredTarget } from "./push-types";
-import type { DeviceToken, PushKeys, PushStorage, StoredPush } from "./push-types";
+import type { PushKeys, PushStorage, PushTokenProvider, StoredPush } from "./push-types";
 
 interface Bridge {
   configured: boolean;
-  environment?: DeviceToken["environment"];
+  tokenProvider?: PushTokenProvider;
+  criticalAlerts?: boolean;
   keys(hub: string): Promise<PushKeys>;
   writeKeys(hub: string, keys: PushKeys): Promise<void>;
   arm(hub: string, armed: boolean): Promise<void>;
@@ -40,10 +41,11 @@ export async function hasPushRegistration(hub: string): Promise<boolean> {
 }
 
 export const hasPushBridge = bridge !== null;
+export const canAskForCriticalAlerts = bridge?.criticalAlerts === true;
 
 export const pushTokens = nativeTokenSource(
   bridge?.configured === true,
   getDevicePushTokenAsync,
   addPushTokenListener,
-  bridge?.environment,
+  bridge?.tokenProvider,
 );

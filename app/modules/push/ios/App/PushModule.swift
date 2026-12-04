@@ -12,11 +12,32 @@ public final class PushModule: Module {
         Bundle.main.object(forInfoDictionaryKey: "HomePushAPNsEnvironment") != nil
       #endif
     }
-    Constant("environment") {
-      Bundle.main.object(forInfoDictionaryKey: "HomePushAPNsEnvironment") as? String
+    Constant("tokenProvider") {
+      [
+        "type": "ios",
+        "platform": "apns",
+        "environment": Bundle.main.object(forInfoDictionaryKey: "HomePushAPNsEnvironment")
+          as? String ?? "development",
+      ]
     }
-    // The notification action handler is wired when the OS categories are installed.
-    AsyncFunction("finish") { (_: String, _: Double, _: Bool) in }
+    Constant("criticalAlerts") {
+      Bundle.main.object(forInfoDictionaryKey: "HomePushCriticalAlerts") as? Bool == true
+    }
+    Constant("actionEvents") { true }
+    Events(PushActions.event)
+    OnStartObserving(PushActions.event) { [weak self] in
+      DispatchQueue.main.async { [weak self] in
+        PushActions.shared.observe { [weak self] payload in
+          self?.sendEvent(PushActions.event, payload)
+        }
+      }
+    }
+    OnStopObserving(PushActions.event) {
+      DispatchQueue.main.async { PushActions.shared.observe(nil) }
+    }
+    AsyncFunction("finish") { (tag: String, tapMs: Double, ok: Bool) in
+      MainActor.assumeIsolated { PushActions.shared.finish(tag, tapMs, ok) }
+    }.runOnQueue(.main)
     AsyncFunction("keys") { (hub: String) in try PushStore().keys(hub) }
     AsyncFunction("writeKeys") { (hub: String, keys: Fields) in try PushStore().writeKeys(hub, keys)
     }

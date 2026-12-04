@@ -1,5 +1,5 @@
 {
   "platforms": ["android", "apple"],
   "android": { "modules": ["app.hsn.push.PushModule"] },
-  "apple": { "modules": ["PushModule"] }
+  "apple": { "modules": ["PushModule"], "appDelegateSubscribers": ["PushActionSubscriber"] }
 }

@@ -41,7 +41,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let removed = delivered.compactMap { notification -> String? in
           let other = notification.request
           guard other.identifier != request.identifier,
-            let tag = other.content.userInfo["homePushTag"] as? String,
+            let tag = other.content.userInfo[ActionReceipt.tagField] as? String,
             replace.contains(tag)
           else { return nil }
           return other.identifier
@@ -108,8 +108,18 @@ final class NotificationService: UNNotificationServiceExtension {
         content.interruptionLevel = .active
         content.sound = .default
       }
-      content.userInfo = ["homePushTag": decision.tag]
+      let receipt = alert.action.map {
+        ActionReceipt(
+          request: request.identifier, nonce: UUID().uuidString, action: $0, seq: alert.seq)
+      }
+      var data = [ActionReceipt.tagField: decision.tag]
+      if let receipt {
+        content.categoryIdentifier = receipt.category
+        data[ActionReceipt.receiptField] = receipt.nonce
+      }
+      content.userInfo = data
       home.record(alert)
+      home.attach(receipt, to: decision)
       state.homes[alert.hub] = home
 
       // Once recorded, this content is also the best attempt if the replacement callback runs late.

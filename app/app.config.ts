@@ -129,11 +129,7 @@ export function appConfig(release: boolean, identity: AppIdentity = deployment):
       ...(identity.ios.teamId === null ? {} : { appleTeamId: identity.ios.teamId }),
       supportsTablet: false,
       // Shared with the notification extension (M5); a placeholder group builds for the simulator ‡.
-      entitlements: {
-        "com.apple.security.application-groups": [identity.ios.appGroup],
-        "aps-environment": release ? "production" : "development",
-        "com.apple.developer.usernotifications.time-sensitive": true,
-      },
+      entitlements: { "com.apple.security.application-groups": [identity.ios.appGroup] },
       infoPlist: {
         HomePushGroup: identity.ios.appGroup,
         HomePushAPNsEnvironment: release ? "production" : "development",
