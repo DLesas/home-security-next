@@ -15,7 +15,8 @@
  * - `detail`: numbers only, the values a kind's text needs: `seconds` for `countdown_started` (the
  *   countdown's whole seconds), `openedAtMs` for `late_report_notification` (when the door opened),
  *   `endedAtMs` for `late_report_sirens` and for an `alarm` raised late at a start (when the
- *   countdown ended); wall milliseconds.
+ *   countdown ended), `windowStartMs` and `windowEndMs` for `door_changes_missed` (the bounds of
+ *   the missed opening); wall milliseconds.
  * - `actions`: `disarm` on a countdown or an alarm when the recipient may manage its sensor (D76);
  *   a presence offer's one action (`PRESENCE_OFFERS`): `armAway`, or `disarm` when the recipient
  *   may manage a sensor that is armed. At most one.
@@ -162,6 +163,7 @@ function eventTimes(cause: CauseFacts | undefined): {
       return cause.value === null ? {} : { openedAtMs: cause.value * 1000 };
     case "countdown_started":
     case "mode_switched":
+    case "door_changes_missed":
       return {};
   }
 }
@@ -169,6 +171,13 @@ function eventTimes(cause: CauseFacts | undefined): {
 function detailFor(cause: CauseFacts | undefined): Detail | undefined {
   if (cause?.kind === "countdown_started") {
     return cause.value === null ? undefined : { seconds: cause.value };
+  }
+  if (cause?.kind === "door_changes_missed") {
+    if (cause.window === undefined) return undefined;
+    const [windowStartMs, windowEndMs] = cause.window;
+    return windowStartMs > 0 && windowStartMs < windowEndMs && windowEndMs <= 8.64e15
+      ? { windowStartMs, windowEndMs }
+      : undefined;
   }
   const times = eventTimes(cause);
   return Object.keys(times).length === 0 ? undefined : times;

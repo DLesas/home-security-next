@@ -30,6 +30,7 @@ export const CAUSE_KINDS = [
   "late_report_sirens",
   "alarm",
   "mode_switched",
+  "door_changes_missed",
 ] as const;
 export type CauseKind = (typeof CAUSE_KINDS)[number];
 
@@ -50,6 +51,8 @@ export interface CauseFacts {
    * for every other kind and for an alarm raised on time.
    */
   readonly at: number | null;
+  /** The two bounds of a missed opening, in wall milliseconds (D148). */
+  readonly window?: readonly [startMs: number, endMs: number];
 }
 
 /** One push waiting for the relay or for its result (D102). */

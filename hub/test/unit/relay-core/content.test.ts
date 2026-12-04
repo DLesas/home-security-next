@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { pushContent, type PushContent } from "@hsn/protocol/app";
+import { concatBytes } from "@hsn/protocol";
 import { eventAtDetail } from "@hsn/protocol/records";
 import { PRESENCE_OFFER_KINDS, PRESENCE_OFFERS } from "../../../src/core/relay/content.ts";
 import { DEFAULT_RULES, type HubRules } from "../../../src/core/model/rules.ts";
@@ -20,9 +21,11 @@ import {
   DEVICE_NAMES,
   hubEvents,
   type Item,
+  LOCAL_URL,
   NIGHT_MODE,
   ordinary,
   outboxDeletes,
+  outboxUpserts,
   pushes,
   R1,
   relayRunner,
@@ -230,6 +233,45 @@ describe("the decision's facts, the hub and `n`", () => {
     const sent = byClient(runner.raise(countdown([ANNA_PHONE], S1, 12_345 as Seq)).out);
     expect(sent.get(ANNA_PHONE)?.detail).toBeUndefined();
   });
+
+  test.each([
+    ["ordered", 1_795_000_000_000, 1_795_000_180_000, true],
+    ["unknown start", 0, 1_795_000_180_000, false],
+    ["reversed", 1_795_000_180_000, 1_795_000_000_000, false],
+    ["missing", 0, 0, false],
+  ] as const)(
+    "a missed opening with %s bounds keeps its push wording facts across a restart",
+    (which, start, end, known) => {
+      const runner = upRunner();
+      const detail =
+        which === "missing" ? null : concatBytes(eventAtDetail(start), eventAtDetail(end));
+      const cause = runner.decision("door_changes_missed", 2, S1, detail);
+      const raised = runner.raise({
+        kind: "door_changes_missed",
+        category: "stateUnexpected",
+        critical: true,
+        device: S1,
+        cause,
+        clients: [ANNA_PHONE],
+      });
+      const sent = byClient(raised.out).get(ANNA_PHONE);
+      const expected = known ? { windowStartMs: start, windowEndMs: end } : undefined;
+      expect(sent?.detail).toEqual(expected);
+      expect(pushContent.safeParse(sent).success).toBe(true);
+
+      const restarted = relayRunner(
+        relaySnapshot(
+          [ANNA_PHONE],
+          { url: LOCAL_URL, revision: 1 },
+          { pushOutbox: outboxUpserts(raised.out) },
+          [raised.row],
+        ),
+      );
+      const retried = byClient(restarted.up().out).get(ANNA_PHONE);
+      expect(retried?.detail).toEqual(expected);
+      expect(retried?.n).toEqual(sent?.n);
+    },
+  );
 
   test("`n` is the notification's, `hub` the identity, and every content passes the strict schema", () => {
     const runner = upRunner();

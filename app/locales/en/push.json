@@ -5,6 +5,7 @@
   "alarm": "Alarm at {{device}} at {{time}}.",
   "device": "A door",
   "delayed": "Delayed: happened at {{time}}.",
+  "delayedOnly": "$t(notifications.delayed)",
   "home": "{{home}}. {{body}}",
   "hub_unreachable": {
     "title": "Home hub cannot be reached",
@@ -17,6 +18,11 @@
   "push_test": {
     "title": "Test alert",
     "body": "Your phone received the test alert."
+  },
+  "door_changes_missed": {
+    "title": "$t(notifications.category.stateUnexpected)",
+    "body": "{{device}} was opened while armed. The hub missed it.",
+    "between": "{{device}} was opened while armed. The hub missed it, between {{start}} and {{end}}."
   },
   "presence_offer_disarm": {
     "title": "$t(field.disarm)",

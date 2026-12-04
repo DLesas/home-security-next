@@ -7,10 +7,14 @@
  * says so.
  */
 import {
+  type HistoryRow,
   type NotificationObject,
   OPTIONAL_CATEGORIES,
   type OptionalCategory,
 } from "@hsn/protocol/app";
+import { fromHex } from "@hsn/protocol/messages";
+import { EVENT_AT_DETAIL_BYTES, eventAtOf } from "@hsn/protocol/records";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { askNoticePermission, noticePermission, showNotice, tone } from "../platform/alerts";
@@ -40,15 +44,79 @@ import {
 type Devices = Parameters<typeof deviceName>[1];
 
 /** A notification in words: its category, the device it names, and whether it came late. */
-export function notificationWords(t: Translate, devices: Devices, n: NotificationObject): string {
+export function notificationWords(
+  t: Translate,
+  devices: Devices,
+  n: NotificationObject,
+  missedOpeningTime?: string,
+): string {
   const what = t(`notifications.category.${n.category}`);
   const text =
-    n.device === null
-      ? what
-      : t("notifications.about", { what, device: deviceName(t, devices, n.device) });
+    missedOpeningTime !== undefined && n.device !== null
+      ? `${t("notifications.missedOpening", { name: deviceName(t, devices, n.device) })} ${missedOpeningTime}`
+      : n.device === null
+        ? what
+        : t("notifications.about", { what, device: deviceName(t, devices, n.device) });
   return n.delayed ? `${text} ${t("notifications.delayed")}` : text;
 }
 
+/** Decodes both wall times only from the decision that raised this notification. */
+function missedOpeningWindow(
+  row: HistoryRow["row"] | undefined,
+  cause: number,
+  device: number,
+): readonly [number, number] | null {
+  if (
+    row?.kind !== "decision" ||
+    row.row.seq !== cause ||
+    row.row.kind !== "door_changes_missed" ||
+    row.row.deviceId !== device ||
+    row.row.detail?.length !== EVENT_AT_DETAIL_BYTES * 4
+  )
+    return null;
+  const bytes = fromHex(row.row.detail);
+  const start = eventAtOf(bytes.subarray(0, EVENT_AT_DETAIL_BYTES));
+  const end = eventAtOf(bytes.subarray(EVENT_AT_DETAIL_BYTES));
+  return start !== undefined && end !== undefined && start > 0 && start < end && end <= 8.64e15
+    ? [start, end]
+    : null;
+}
+
+/** Looks up one immutable decision through the hub's history permissions. */
+function useMissedOpeningWindow(n: NotificationObject) {
+  const hub = useHub();
+  const session = useLive((s) => s.session);
+  const people = useLive((s) => s.stale.people);
+  const connected = useLive((s) => s.connection.kind === "open");
+  const { device, cause } = n;
+  const lookup =
+    n.kind === "door_changes_missed" &&
+    session !== null &&
+    device !== null &&
+    cause !== null &&
+    cause < Number.MAX_SAFE_INTEGER;
+  return useQuery({
+    // A different home or changed access must use the hub's current history permissions.
+    queryKey: lookup
+      ? ["missedOpeningWindow", session, people, device, cause]
+      : ["noOpeningWindow"],
+    enabled: connected && lookup,
+    staleTime: Infinity,
+    /** The exclusive cursor puts the matching decision first if the viewer may see it. */
+    queryFn: async () => {
+      if (!lookup) return null;
+      const outcome = await hub.request("history.query", {
+        devices: [device],
+        kinds: ["decision"],
+        before: cause + 1,
+        limit: 1,
+      });
+      return outcome.ok ? missedOpeningWindow(outcome.body.rows[0]?.row, cause, device) : null;
+    },
+  }).data;
+}
+
+/** Shows one notification and adds the approximate time for a missed opening. */
 function NotificationItem({
   n,
   onRead,
@@ -59,12 +127,18 @@ function NotificationItem({
   const { t, i18n } = useTranslation();
   const devices = useLive((s) => s.devices);
   const info = useLive((s) => s.hub);
-  const at = formatTime(
-    t,
-    i18n.language,
-    n.clockOk ? info : info === null ? null : { ...info, clockTrusted: false },
-    n.atMs,
-  );
+  const window = useMissedOpeningWindow(n);
+  const clock = n.clockOk || info === null ? info : { ...info, clockTrusted: false };
+  const at = formatTime(t, i18n.language, clock, n.atMs);
+  const missedOpeningTime =
+    n.kind !== "door_changes_missed"
+      ? undefined
+      : window == null
+        ? t("notifications.missedOpeningAtOrBefore", { time: at })
+        : t("notifications.missedOpeningBetween", {
+            start: formatTime(t, i18n.language, clock, window[0]),
+            end: formatTime(t, i18n.language, clock, window[1]),
+          });
   return (
     <ListItem testID={`notification-${String(n.seq)}`}>
       <Facts
@@ -74,7 +148,7 @@ function NotificationItem({
           n.read ? t("notifications.read") : t("notifications.unread"),
         ]}
       />
-      <Body>{notificationWords(t, { devices }, n)}</Body>
+      <Body>{notificationWords(t, { devices }, n, missedOpeningTime)}</Body>
       {n.read ? null : (
         <Actions>
           <Button

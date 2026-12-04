@@ -269,7 +269,7 @@ export function expire(steps: Steps, ctx: Context): void {
  * not written here is undefined: the push then says no decision facts.
  */
 const FACTS = new RegExp(
-  `^\\{"seq":(\\d{1,16}),"kind":"(${CAUSE_KINDS.join("|")})","value":(-?\\d{1,16}|null)(?:,"at":(\\d{1,16}|null))?\\}$`,
+  `^\\{"seq":(\\d{1,16}),"kind":"(${CAUSE_KINDS.join("|")})","value":(-?\\d{1,16}|null)(?:,"at":(\\d{1,16}|null))?(?:,"window":\\[(\\d{1,16}),(\\d{1,16})\\])?\\}$`,
   "u",
 );
 
@@ -281,12 +281,13 @@ function isCauseKind(kind: string): kind is CauseKind {
 export function factsOf(text: string | null): CauseFacts | undefined {
   const match = text === null ? null : FACTS.exec(text);
   if (match === null) return undefined;
-  const [, number = "", kind = "", value = "null", at = "null"] = match;
+  const [, number = "", kind = "", value = "null", at = "null", start, end] = match;
   if (!isCauseKind(kind)) return undefined;
   return {
     seq: seq(Number(number)),
     kind,
     value: value === "null" ? null : Number(value),
     at: at === "null" ? null : Number(at),
+    ...(start === undefined ? {} : { window: [Number(start), Number(end)] as const }),
   };
 }

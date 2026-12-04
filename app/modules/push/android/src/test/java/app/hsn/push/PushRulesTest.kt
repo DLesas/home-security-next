@@ -232,4 +232,32 @@ class PushRulesTest {
         .startsWith("Something happened at home.")
     )
   }
+
+  /** A missed opening uses both formatted bounds, or the same wording without a time. */
+  @Test
+  fun missedOpeningWording() {
+    val missed =
+      countdown.copy(
+        kind = "door_changes_missed",
+        category = "stateUnexpected",
+        names = mapOf("device" to "Front door"),
+        detail = emptyMap<String, Any>(),
+        delayed = false,
+      )
+    check(
+      words.text(missed, null, 0) ==
+        ("A door or cover not as expected" to "Front door was opened while armed. The hub missed it.")
+    )
+    val window = missed.copy(detail = mapOf("windowStartMs" to 42, "windowEndMs" to 65))
+    check(
+      words.text(window, "Cottage", 0).second ==
+        "Cottage. Front door was opened while armed. The hub missed it, between 42 and 65."
+    )
+    val reversed = missed.copy(detail = mapOf("windowStartMs" to 65, "windowEndMs" to 42))
+    check(words.text(reversed, null, 0) == words.text(missed, null, 0))
+    check(
+      words.text(missed.copy(delayed = true), null, 0).second ==
+        "Front door was opened while armed. The hub missed it. (delivered late)"
+    )
+  }
 }

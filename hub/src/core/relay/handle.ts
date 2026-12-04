@@ -18,7 +18,7 @@
  * message, but for noting those decisions.
  */
 import { ok } from "neverthrow";
-import { eventAtOf } from "@hsn/protocol/records";
+import { EVENT_AT_DETAIL_BYTES, eventAtOf } from "@hsn/protocol/records";
 import { anySensorArmed } from "../alarm/view.ts";
 import type { Context, Handler } from "../model/handler.ts";
 import type { Internal } from "../model/messages.ts";
@@ -28,7 +28,7 @@ import { relayOp } from "./ops.ts";
 import { expire, onRaised, onResults, onRetryDue } from "./outbox.ts";
 import { Steps } from "./out.ts";
 import { urlInUse } from "./settings.ts";
-import { CAUSE_KINDS, type CauseKind, type RelaySlice } from "./state.ts";
+import { CAUSE_KINDS, type CauseFacts, type CauseKind, type RelaySlice } from "./state.ts";
 import { sendRoster, unregister } from "./targets.ts";
 
 /** The decisions whose facts a push's text names (`content.ts`). */
@@ -64,6 +64,14 @@ function onTimer(steps: Steps, ctx: Context, message: Extract<Internal, { kind: 
   }
 }
 
+/** Reads the two timestamps from a missed-opening decision's detail. */
+function openingWindow(detail: Uint8Array | null): CauseFacts["window"] {
+  if (detail?.length !== EVENT_AT_DETAIL_BYTES * 2) return undefined;
+  const start = eventAtOf(detail.subarray(0, EVENT_AT_DETAIL_BYTES));
+  const end = eventAtOf(detail.subarray(EVENT_AT_DETAIL_BYTES));
+  return start === undefined || end === undefined ? undefined : [start, end];
+}
+
 /** Notes a decision's facts while it passes on its way to audit; the slice is kept when it is not one. */
 function noteCause(
   slice: RelaySlice,
@@ -75,7 +83,8 @@ function noteCause(
   const { kind, seq, value, detail } = record.row;
   if (!isCauseKind(kind)) return slice;
   const at = TIMED.has(kind) ? (eventAtOf(detail) ?? null) : null;
-  const facts = { seq, kind, value, at };
+  const window = kind === "door_changes_missed" ? openingWindow(detail) : undefined;
+  const facts = { seq, kind, value, at, ...(window === undefined ? {} : { window }) };
   return { ...slice, causes: new Map(slice.causes).set(facts.kind, facts) };
 }
 
