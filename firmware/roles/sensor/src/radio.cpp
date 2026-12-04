@@ -156,6 +156,9 @@ void SensorRole::on_sent(device::Instant at, device::Instant now) {
     case TryKind::heartbeat:
       // Sleep until the reply moment, then listen briefly (§7, sensor heartbeat).
       state_.heartbeat_tx_end = at;
+      if (heartbeat_used_floor_) {
+        plan_heartbeat_retry(at + heartbeat_floor());
+      }
       state_.timers.arm(SensorTimer::reply_moment, at + corrected(kReplyMoment - kReplyEarly));
       break;
     case TryKind::log:

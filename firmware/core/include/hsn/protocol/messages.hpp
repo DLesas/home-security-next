@@ -32,6 +32,7 @@ constexpr std::uint8_t reply = 0x81;
 constexpr std::uint8_t disarmed_notice = 0x82;
 constexpr std::uint8_t update_offer = 0x83;
 constexpr std::uint8_t key_change = 0x84;
+constexpr std::uint8_t removed = 0x85;
 constexpr std::uint8_t siren_command = 0x90;
 constexpr std::uint8_t siren_settings = 0x91;
 constexpr std::uint8_t welcome = 0xA0;
@@ -818,6 +819,16 @@ struct KeyChange {
   }
 };
 
+/** Removed (0x85): the hub removed this device. */
+struct Removed {
+  static constexpr std::uint8_t type = message_type::removed;
+
+  /** Wire layout: exactly empty. */
+  static constexpr auto layout() {
+    return std::make_tuple();
+  }
+};
+
 /** Siren command (0x90). */
 struct SirenCommand {
   static constexpr std::uint8_t type = message_type::siren_command;
@@ -937,12 +948,13 @@ struct GatewaySettings {
 using Messages =
     std::tuple<Heartbeat, DoorChanged, CoverChanged, Button, Started, UpdateQuery, UpdateStatus,
                SirenReport, Hello, ForwardedPacket, GatewayStatus, TransmitResult, Interference,
-               LogEntries, Reply, DisarmedNotice, UpdateOffer, KeyChange, SirenCommand,
+               LogEntries, Reply, DisarmedNotice, UpdateOffer, KeyChange, Removed, SirenCommand,
                SirenSettings, Welcome, TransmitRequest, GatewaySettings>;
 
 /**
  * Decodes a body into `out`. A body shorter than its fields is Error::truncated; extra bytes are
- * ignored (section 11). `out` is left unchanged on error. Instantiated for every type in Messages.
+ * ignored (section 11) except for Removed, which requires an empty body. `out` is left unchanged
+ * on error. Instantiated for every type in Messages.
  */
 template <typename Message>
 Error decode_body(ByteView body, Message& out);

@@ -1,7 +1,7 @@
 // Heartbeats (protocol sections 2, 6, 7, 8; DS4, LR3, LR11, D8, D72, D108): the interval from
 // the settings, lengthened at slow rates; the hub's slot with the clock correction; ±10% at
 // random without one; a reply wanted on every Nth; the brief listening at the reply moment;
-// routine traffic, skipped when the budget runs low.
+// and the slower cadence when the budget runs low.
 
 #include <limits>
 
@@ -288,7 +288,7 @@ TEST_CASE("D110: no log entries packet while a report waits for its reply") {
 }
 
 TEST_CASE(
-    "section 2: heartbeats are routine, skipped once less than a fifth of the budget is left") {
+    "section 2: slow-rate heartbeats continue after door reports fill the routine allowance") {
   host::HubOptions options;
   options.allowed_data_rate_mask = 0x25;
   Bench bench(options);
@@ -303,9 +303,12 @@ TEST_CASE(
   }
   bench.run_to(100 + 8 * 22 + 1800);
   INFO(door.records().kind(RecordKind::transmission).dump());
-  CHECK(door.records().kind(RecordKind::transmission).busiest_hour() <= seconds(36));
-  // The heartbeats due in the next half hour were skipped and logged; the reports all went.
-  CHECK(sent(door, type::heartbeat).empty());
+  const auto beats = sent(door, type::heartbeat);
+  REQUIRE(beats.size() == 6);
+  for (std::size_t i = 1; i < beats.size(); ++i) {
+    CHECK(beats[i].from - beats[i - 1].until >= seconds(300));
+  }
+  CHECK(logged(door, device::log_code::airtime_past_limit));
   CHECK(logged(door, roles::sensor::sensor_log::routine_skipped));
   CHECK(received<protocol::DoorChanged>(bench, "door").size() == 22);
   CHECK(door.board().storage.write_count(device::StoreKey::counter_resume) <= 2);

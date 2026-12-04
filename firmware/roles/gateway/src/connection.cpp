@@ -272,6 +272,18 @@ void GatewayRole::on_hub_packet(const device::LinkEvent& event, device::Instant 
 
 void GatewayRole::on_message(const protocol::OpenedPacket& opened, device::Instant now) {
   switch (opened.type) {
+    case protocol::message_type::removed: {
+      end_connection(now);
+      if (device::Link* hub = link(state_.connection.link); hub != nullptr) {
+        hub->disconnect();
+      }
+      services_.log.add(now, device::LogLevel::info, gateway_log::removed_by_hub, "removed by hub");
+      if (services_.setup.factory_reset() != device::HalError::none) {
+        services_.log.add(now, device::LogLevel::error, device::log_code::storage_failed, "erase");
+      }
+      restart_ = true;
+      return;
+    }
     case protocol::message_type::gateway_settings: {
       protocol::GatewaySettings settings;
       const protocol::Error error = protocol::decode_body(opened.body, settings);

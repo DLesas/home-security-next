@@ -30,6 +30,17 @@ void SirenRole::on_hub_packet(protocol::ByteView packet, Path path, device::Inst
                       "counter not saved");
   }
   const std::uint8_t type = command.packet.type;
+  if (type == protocol::message_type::removed) {
+    if (fresh) {
+      stop_sounding();
+      services_.log.add(now, device::LogLevel::info, siren_log::removed_by_hub, "removed by hub");
+      if (services_.setup.factory_reset() != device::HalError::none) {
+        services_.log.add(now, device::LogLevel::error, device::log_code::storage_failed, "erase");
+      }
+      restart_ = true;
+    }
+    return;
+  }
   if (type == protocol::message_type::key_change || type == protocol::message_type::update_offer) {
     // Neither is a command or settings, and neither is answered with a report here: a Key change
     // by report_again() under the new key, an offer by the update service's packets. A repeat of

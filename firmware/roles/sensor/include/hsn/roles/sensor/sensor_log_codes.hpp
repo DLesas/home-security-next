@@ -44,6 +44,8 @@ constexpr std::uint16_t rate_stepped = device::log_code::sensor_first + 0x0E;
 constexpr std::uint16_t factory_reset_refused = device::log_code::sensor_first + 0x0F;
 /** Started was answered, but the stored fatal error code could not be cleared (FW5). */
 constexpr std::uint16_t fatal_not_cleared = device::log_code::sensor_first + 0x10;
+/** The hub removed this sensor. */
+constexpr std::uint16_t removed_by_hub = device::log_code::sensor_first + 0x11;
 }  // namespace sensor_log
 
 }  // namespace hsn::roles::sensor
