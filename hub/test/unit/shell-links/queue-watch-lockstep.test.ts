@@ -4,7 +4,7 @@
  * bench's lockstep link (section 11).
  */
 import { describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { err, errAsync, ok, okAsync, type Result, ResultAsync } from "neverthrow";
@@ -109,6 +109,39 @@ describe("opening serial ports on sight", () => {
     rmSync(folder, { recursive: true });
   });
 
+  test("without discovery, opens only explicit ports at startup and as they appear", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "hsn-watch-"));
+    const present = join(folder, "present");
+    const later = join(folder, "later");
+    const ports = opener();
+    const open: PortOpener["open"] = (path) =>
+      existsSync(path) ? ports.open(path) : err(linkError("writeFailed", "test", "not there"));
+    const list = mock<NonNullable<UsbWatchOptions["list"]>>(() =>
+      okAsync([{ path: join(folder, "unlisted"), vendorId: "303a" }]),
+    );
+    const watch = new UsbWatch(
+      { has: (path) => ports.has(path), open },
+      {
+        extraPaths: [present, later],
+        discover: false,
+        list,
+        failed: () => undefined,
+      },
+    );
+    writeFileSync(present, "");
+    expect(watch.start().every((r) => r.isOk())).toBe(true);
+    await watch.settled();
+    const atStartup = [...ports.opened];
+    writeFileSync(later, "");
+    await until(() => ports.opened.includes(later));
+    await watch.settled();
+    watch.stop();
+    rmSync(folder, { recursive: true });
+    expect(list).not.toHaveBeenCalled();
+    expect(atStartup).toEqual([present]);
+    expect(ports.opened).toEqual([present, later]);
+  });
+
   test("lists again only when the watched folder changes, never on a timer", async () => {
     const ports = opener();
     let present = false;
@@ -146,7 +179,10 @@ describe("opening serial ports on sight", () => {
   });
 
   /** Starts macOS discovery with a manually advanced timer and fake directory and port listings. */
-  async function darwinWatch(initial: readonly string[] = []) {
+  async function darwinWatch(
+    initial: readonly string[] = [],
+    options: Partial<Pick<UsbWatchOptions, "discover" | "extraPaths">> = {},
+  ) {
     let check: (() => void) | undefined;
     const readDeviceNames = mock<NonNullable<UsbWatchOptions["readDeviceNames"]>>(() =>
       ok(initial),
@@ -168,6 +204,7 @@ describe("opening serial ports on sight", () => {
       repeatDeviceCheck: repeat,
       list,
       failed,
+      ...options,
     });
     expect(watch.start().map((result) => result.isOk())).toEqual([true]);
     await watch.settled();
@@ -209,6 +246,23 @@ describe("opening serial ports on sight", () => {
     readDeviceNames.mockReturnValue(ok(["cu.second", "cu.replacement"]));
     await tick();
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  test("macOS watches explicit /dev names with discovery off", async () => {
+    const { watch, ports, list, readDeviceNames, tick } = await darwinWatch([], {
+      discover: false,
+      extraPaths: ["/dev/tty.later"],
+    });
+    // Simulate the explicit port closing after startup.
+    ports.opened.length = 0;
+    readDeviceNames.mockReturnValue(ok(["cu.unlisted"]));
+    await tick();
+    expect(ports.opened).toEqual([]);
+    readDeviceNames.mockReturnValue(ok(["cu.unlisted", "tty.later"]));
+    await tick();
+    watch.stop();
+    expect(ports.opened).toEqual(["/dev/tty.later"]);
+    expect(list).not.toHaveBeenCalled();
   });
 
   test("macOS scans when a name is removed and when the same name returns", async () => {

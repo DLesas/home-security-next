@@ -1,13 +1,13 @@
 /**
  * Opening serial ports on sight (hub-design.md section 3, "Serial links"; protocol.md §10): a
  * port with Espressif's USB vendor number, and every path given with `--serial <path>` (the
- * bench's pseudo-terminals). After the startup listing, Linux watches `/dev` and macOS reads its
- * names every two seconds because Bun's folder watch misses changes there. A changed set of
- * `cu.` names triggers a macOS listing. Other `--serial` folders use folder watches, and Windows
- * uses registry notifications.
+ * bench's pseudo-terminals). With discovery disabled, only those paths are tried. Linux watches
+ * `/dev` and macOS reads its names every two seconds because Bun's folder watch misses changes
+ * there. A changed set of watched names triggers a rescan. Other `--serial` folders use folder
+ * watches, and Windows discovery uses registry notifications.
  */
 import type { FSWatcher } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
 import type { HubError } from "../../core/model/errors.ts";
 import { readFolderNames, stopWatching, watchFolder } from "../safe/fs.ts";
@@ -36,7 +36,9 @@ function repeatDeviceCheck(check: () => void, intervalMs: number): () => void {
 export interface UsbWatchOptions {
   /** The paths given with `--serial`, opened whether or not they are Espressif's. */
   readonly extraPaths: readonly string[];
-  /** The folders to watch; `/dev` and each extra path's folder by default. */
+  /** Lists and follows Espressif ports unless disabled. */
+  readonly discover?: boolean;
+  /** The folders to watch; each extra path's folder and, with discovery, `/dev` by default. */
   readonly folders?: readonly string[];
   /** Lists the system's ports; `listSerialPorts` by default (tests give their own). */
   readonly list?: typeof listSerialPorts;
@@ -77,7 +79,8 @@ export class UsbWatch {
 
   /** Starts watching and opens what is there now. */
   start(): Result<void, HubError>[] {
-    if (WINDOWS_SERIAL && this.#options.folders === undefined) {
+    const discover = this.#options.discover !== false;
+    if (discover && WINDOWS_SERIAL && this.#options.folders === undefined) {
       let armed = false;
       return [
         watchWindowsSerial(
@@ -107,7 +110,7 @@ export class UsbWatch {
       ];
     }
     const folders = this.#options.folders ?? [
-      DEVICE_FOLDER,
+      ...(discover ? [DEVICE_FOLDER] : []),
       ...this.#options.extraPaths.map((p) => dirname(p)),
     ];
     const platform = this.#options.platform ?? process.platform;
@@ -175,13 +178,23 @@ export class UsbWatch {
     while (this.#scanning !== undefined) await this.#scanning;
   }
 
-  /** Takes a baseline before the startup scan and scans again when the call-out names change. */
+  /** Takes a baseline before the startup scan and scans again when the watched names change. */
   #pollDeviceFolder(): () => void {
     const readNames = this.#options.readDeviceNames ?? readFolderNames;
-    /** Takes a snapshot of call-out names and reports a read failure without changing the baseline. */
+    const explicitNames = new Set(
+      this.#options.extraPaths
+        .filter((path) => dirname(path) === DEVICE_FOLDER)
+        .map((path) => basename(path)),
+    );
+    /** Takes a snapshot of watched names and reports a read failure without changing the baseline. */
     const read = () =>
       readNames(DEVICE_FOLDER).match(
-        (names) => new Set(names.filter((name) => name.startsWith("cu."))),
+        (names) =>
+          new Set(
+            names.filter((name) =>
+              this.#options.discover === false ? explicitNames.has(name) : name.startsWith("cu."),
+            ),
+          ),
         (error) => {
           this.#options.failed(error);
           return undefined;
@@ -197,9 +210,11 @@ export class UsbWatch {
     }, DEVICE_POLL_MS);
   }
 
+  /** Opens newly found Espressif ports and explicit paths, or only explicit paths. */
   #scanOnce(): ResultAsync<void, never> {
     const list = this.#options.list ?? listSerialPorts;
-    return list()
+    const listed = this.#options.discover === false ? okAsync([]) : list();
+    return listed
       .orElse((error) => {
         this.#options.failed(error);
         return okAsync([]);
