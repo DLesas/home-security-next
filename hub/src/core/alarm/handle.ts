@@ -164,7 +164,12 @@ function bootSirens(snapshot: DurableSnapshot): SirenSource {
   const configs = new Map(snapshot.sirenConfig.map((row) => [row.deviceId, row.maxSoundS]));
   return {
     ids: snapshot.devices
-      .filter((device) => device.role === Role.Siren && device.state !== DeviceState.Removed)
+      .filter(
+        (device) =>
+          device.role === Role.Siren &&
+          device.state !== DeviceState.Removed &&
+          device.state !== DeviceState.Removing,
+      )
       .map((device) => device.id),
     maxSoundS: (siren) => configs.get(siren),
   };

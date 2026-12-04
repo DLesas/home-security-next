@@ -112,8 +112,8 @@ export const TABLE: readonly (readonly [string, ControlCommand, CommandResult, s
   [
     "device remove front",
     { kind: "deviceRemove", name: "front" },
-    { kind: "deviceRemove", name: "front" },
-    "removed front: its key is deleted, its history kept",
+    { kind: "deviceRemove", name: "front", heartbeatSeconds: 180 },
+    "removing front: it is told at its next report, within about 3 minutes; if it is out of range, reset it with its button",
   ],
   [
     "usb list",

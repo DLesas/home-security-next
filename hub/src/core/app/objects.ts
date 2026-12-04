@@ -44,6 +44,7 @@ const STATE_NAMES: Readonly<Record<DeviceState, DeviceObject["state"]>> = {
   [DeviceState.Contacted]: "contacted",
   [DeviceState.ResetByOwner]: "resetByOwner",
   [DeviceState.Removed]: "removed",
+  [DeviceState.Removing]: "removed",
   [DeviceState.LeftBehind]: "leftBehind",
 };
 
@@ -96,7 +97,7 @@ export function visibleDevices(view: HubState, actor: Actor): readonly DeviceRow
 
 /** The visible devices to list in the app, excluding those removed for good. */
 function currentDevices(view: HubState, actor: Actor): readonly DeviceRow[] {
-  return visibleDevices(view, actor).filter((row) => row.state !== DeviceState.Removed);
+  return visibleDevices(view, actor).filter((row) => STATE_NAMES[row.state] !== "removed");
 }
 
 /** `site.show` and the snapshot's site: no channel (null) until the first survey. */

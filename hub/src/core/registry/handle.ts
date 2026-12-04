@@ -9,15 +9,16 @@
  * - The first authentic packet (`accepted`, or a gateway's proven session) gives contacted; a
  *   Started gives the firmware version; a button report "factory reset going ahead" (§6) and a
  *   USB Identity showing the board no longer paired to this hub give "reset by its owner".
- * - `deviceRenameRequest` and `deviceRemoveRequest`, answered here. Removal and reset delete the
- *   key and keep the row, so the history keeps its device; the name is freed (`names.ts`).
+ * - `deviceRenameRequest` and `deviceRemoveRequest`, answered here. A removal frees the name
+ *   at once and holds the key for delivery of Removed. Completion or reset deletes the key
+ *   and keeps the row, so the history keeps its device (`names.ts`).
  *
  * Every change to a row is written now (section 5: "Device registry, keys, pairing data").
  * SPEC-QUESTION: the module table has the registry handle `deviceRemoved`; here the registry is
  * the one that emits it, for a removal, a reset and a refused provisioning, so the modules that
  * keep a device's settings drop them.
  */
-import { ButtonAction, MessageType, ProvisionResultCode } from "@hsn/protocol";
+import { ButtonAction, DataRate, MessageType, ProvisionResultCode, Role } from "@hsn/protocol";
 import { err, ok, type Result } from "neverthrow";
 import { answerError, answerOk } from "../control/view.ts";
 import type { Effect } from "../model/effects.ts";
@@ -26,11 +27,20 @@ import type { DurableSnapshot } from "../model/events.ts";
 import type { Context, Handled, Handler } from "../model/handler.ts";
 import type { DeviceId, RequestId } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
-import { type DeviceRow, DeviceState } from "../model/rows.ts";
+import { type DeviceRow, DeviceState, type SensorConfigRow } from "../model/rows.ts";
+import { mono, type Mono, monoAfterMs } from "../model/time.ts";
+import {
+  clearTimer,
+  DEFAULT_HEARTBEAT_UNITS,
+  effectiveIntervalMs,
+  sensorIntervalMs,
+  setTimer,
+} from "../sensors/view.ts";
+import { decision } from "../util/records.ts";
 import { belonging, identityIn, provisionedIdentity } from "../setup/view.ts";
 import { retiredName } from "./names.ts";
 import { DEVICE_STATE_NAMES, deviceFields, hubEventRecord } from "./records.ts";
-import type { RegistrySlice } from "./state.ts";
+import type { PendingRemoval, RegistrySlice } from "./state.ts";
 import {
   deviceById,
   devicesByChip,
@@ -145,7 +155,7 @@ function deleteKey(id: DeviceId): readonly Effect[] {
   ];
 }
 
-function boot(slice: RegistrySlice, snapshot: DurableSnapshot): Step {
+function boot(slice: RegistrySlice, snapshot: DurableSnapshot, ctx: Context): Step {
   const devices = new Map(snapshot.devices.map((row) => [row.id, row]));
   const highestId = snapshot.devices.reduce((most, row) => Math.max(most, row.id), 0);
   const hub =
@@ -156,7 +166,38 @@ function boot(slice: RegistrySlice, snapshot: DurableSnapshot): Step {
     hub === undefined
       ? []
       : [{ kind: "advertise", identity: hub.identity, port: ADVERTISE_SERVED_PORT }];
-  return ok({ slice: { ...slice, devices, highestId, hub }, out });
+  let next: RegistrySlice = { ...slice, devices, highestId, hub };
+  const expired: { device: DeviceId; told: boolean }[] = [];
+  for (const row of devices.values()) {
+    if (row.state !== DeviceState.Removing || row.removedMs === null) continue;
+    const startedAt = monoAfterMs(ctx.now.mono, -Math.max(0, ctx.now.wall - row.removedMs));
+    const lastSeen = snapshot.deviceState.find((saved) => saved.deviceId === row.id)?.lastSeenMs;
+    const heardAt =
+      lastSeen !== undefined && lastSeen > row.removedMs
+        ? monoAfterMs(ctx.now.mono, -Math.max(0, ctx.now.wall - lastSeen))
+        : startedAt;
+    const config = snapshot.sensorConfig.find((saved) => saved.deviceId === row.id);
+    const sentMs = snapshot.removalSentMs?.get(row.id);
+    const sentAt =
+      sentMs === undefined
+        ? undefined
+        : monoAfterMs(ctx.now.mono, -Math.max(0, ctx.now.wall - sentMs));
+    const removal = { ...pending(startedAt, intervalOf(config)), heardAt, sentAt };
+    next = track(next, row, removal, ctx);
+    if (removalDeadline(row, removal, ctx) > ctx.now.mono)
+      out.push({ kind: "deviceRemoving", device: row.id });
+    else expired.push({ device: row.id, told: toldByQuiet(row, removal, ctx) });
+  }
+  return expired.reduce<Step>(
+    (result, { device, told }) =>
+      result.andThen((done) =>
+        finishRemoval(done.slice, ctx, device, told).map((finished) => ({
+          slice: finished.slice,
+          out: [...done.out, ...finished.out],
+        })),
+      ),
+    ok({ slice: next, out }),
+  );
 }
 
 /**
@@ -260,7 +301,28 @@ function added(
     addedMs: ctx.now.wall,
     removedMs: null,
   };
-  return written(slice, ctx, "device_added", row, undefined, `${row.name} added, provisioning`);
+  const removing = devicesByChip(ctx.view, identity.chipId, new Set([DeviceState.Removing]))[0];
+  const cancelled =
+    removing === undefined
+      ? unchanged(slice)
+      : retire(
+          withoutRemoval(slice, removing.id),
+          removing,
+          DeviceState.Removed,
+          ctx,
+          "paired again",
+        );
+  return cancelled.andThen((done) =>
+    written(
+      done.slice,
+      ctx,
+      "device_added",
+      row,
+      undefined,
+      `${row.name} added, provisioning`,
+      done.out,
+    ),
+  );
 }
 
 /**
@@ -393,10 +455,179 @@ function remove(slice: RegistrySlice, request: RequestId, device: DeviceId, ctx:
       out: [answerError(request, "unknownDevice", "no such device, or it is already removed")],
     });
   }
-  return retire(slice, row, DeviceState.Removed, ctx, "removed by a command").map((done) => ({
-    slice: done.slice,
-    out: [...done.out, answerOk(request, { kind: "deviceRemove", name: row.name })],
-  }));
+  const interval = sensorIntervalMs(ctx.view, device) ?? intervalOf(undefined);
+  const answer = answerOk(request, {
+    kind: "deviceRemove",
+    name: row.name,
+    ...(row.role === Role.Sensor ? { heartbeatSeconds: interval / 1_000 } : {}),
+  });
+  // The owner's reset already deleted the key and stopped the board.
+  if (row.state === DeviceState.ResetByOwner)
+    return retire(slice, row, DeviceState.Removed, ctx, "removed by a command").map((done) => ({
+      slice: done.slice,
+      out: [...done.out, answer],
+    }));
+  const removing = {
+    ...row,
+    state: DeviceState.Removing,
+    name: retiredName(row.id, row.name),
+    removedMs: ctx.now.wall,
+  } as const;
+  return written(
+    track(slice, removing, pending(ctx.now.mono, interval), ctx),
+    ctx,
+    "device_state",
+    removing,
+    row,
+    `${row.name}: removing, its name is now ${removing.name}`,
+    [{ kind: "deviceRemoved", device }, { kind: "deviceRemoving", device }, answer],
+  );
+}
+
+const MINUTE_MS = 60_000;
+const MIN_UNREACHABLE_MS = 10 * MINUTE_MS;
+
+/** The configured interval, including the radio rate's lower bound. */
+function intervalOf(config: SensorConfigRow | undefined): number {
+  return effectiveIntervalMs(
+    config?.heartbeatUnits ?? DEFAULT_HEARTBEAT_UNITS,
+    config?.sendRate ?? DataRate.DR5,
+  );
+}
+
+/** A pending removal before hearing or sending anything. */
+function pending(at: Mono, intervalMs: number): PendingRemoval {
+  return { startedAt: at, heardAt: at, sentAt: undefined, links: new Map(), intervalMs };
+}
+
+/** The earlier of the quiet confirmation and the unreachable deadline. */
+function removalDeadline(row: DeviceRow, removal: PendingRemoval, ctx: Context): Mono {
+  if (row.role !== Role.Sensor)
+    return monoAfterMs(removal.startedAt, ctx.deps.rules.sirens.giveUpMs);
+  const extra = ctx.deps.rules.silence.sensorExtraMs;
+  const unreachable = monoAfterMs(
+    removal.heardAt,
+    Math.max(MIN_UNREACHABLE_MS, 3 * removal.intervalMs + extra),
+  );
+  const quiet = quietDeadline(removal, ctx);
+  return quiet !== undefined && quiet < unreachable ? quiet : unreachable;
+}
+
+/** The sensor's confirmation window starts after both the last traffic and delivery. */
+function quietDeadline(removal: PendingRemoval, ctx: Context): Mono | undefined {
+  let sentAt = removal.sentAt;
+  for (const { at } of removal.links.values()) {
+    if (sentAt === undefined || at > sentAt) sentAt = at;
+  }
+  return sentAt === undefined
+    ? undefined
+    : monoAfterMs(
+        mono(Math.max(removal.heardAt, sentAt)),
+        removal.intervalMs + ctx.deps.rules.silence.sensorExtraMs,
+      );
+}
+
+/** Whether a sensor's quiet period has confirmed its removal. */
+function toldByQuiet(row: DeviceRow, removal: PendingRemoval, ctx: Context): boolean {
+  const quiet = quietDeadline(removal, ctx);
+  return row.role === Role.Sensor && quiet !== undefined && quiet <= ctx.now.mono;
+}
+
+/** Stores evidence and updates the device's single removal timer. */
+function track(
+  slice: RegistrySlice,
+  row: DeviceRow,
+  removal: PendingRemoval,
+  ctx: Context,
+): RegistrySlice {
+  const at = removalDeadline(row, removal, ctx);
+  return {
+    ...slice,
+    removals: new Map(slice.removals).set(row.id, removal),
+    timers: setTimer(slice.timers, { module: "registry", kind: "removal", device: row.id }, at),
+  };
+}
+
+/** Clears a completed or cancelled removal and its timer. */
+function withoutRemoval(slice: RegistrySlice, device: DeviceId): RegistrySlice {
+  const removals = new Map(slice.removals);
+  removals.delete(device);
+  return {
+    ...slice,
+    removals,
+    timers: clearTimer(slice.timers, { module: "registry", kind: "removal", device }),
+  };
+}
+
+/** Deletes the old key and records what the hub learned from delivery. */
+function finishRemoval(slice: RegistrySlice, ctx: Context, device: DeviceId, told: boolean): Step {
+  const row = slice.devices.get(device);
+  if (row?.state !== DeviceState.Removing) return unchanged(slice);
+  return retire(
+    withoutRemoval(slice, device),
+    row,
+    DeviceState.Removed,
+    ctx,
+    told ? "told it was removed" : "removal unconfirmed",
+  ).andThen((done) =>
+    decision(ctx, "now", {
+      kind: told ? "device_told_removed" : "device_removal_unconfirmed",
+      device,
+      cause: null,
+    }).map((record) => ({ slice: done.slice, out: [...done.out, record.message] })),
+  );
+}
+
+/** Tracks accepted traffic or a removal response without updating operational state. */
+function removalProgress(
+  slice: RegistrySlice,
+  ctx: Context,
+  message: Extract<Internal, { kind: "removingPacket" | "removalSent" }>,
+): Step {
+  const row = slice.devices.get(message.device);
+  const previous = slice.removals.get(message.device);
+  if (row === undefined || previous === undefined) return unchanged(slice);
+  const removal =
+    message.kind === "removingPacket"
+      ? { ...previous, heardAt: ctx.now.mono }
+      : {
+          ...previous,
+          sentAt: message.delivery === undefined ? ctx.now.mono : previous.sentAt,
+          links:
+            message.delivery === undefined
+              ? previous.links
+              : new Map(previous.links).set(message.delivery.link, {
+                  ref: message.delivery.ref,
+                  at: ctx.now.mono,
+                }),
+        };
+  return unchanged(track(slice, row, removal, ctx));
+}
+
+/** A closed link confirms a gateway or siren delivery unless its send failed first. */
+function removalLink(
+  slice: RegistrySlice,
+  ctx: Context,
+  message: Extract<Internal, { kind: "linkClosed" | "sendFailed" }>,
+): Step {
+  for (const [device, removal] of slice.removals) {
+    const delivery = removal.links.get(message.link);
+    const row = slice.devices.get(device);
+    if (row === undefined) continue;
+    if (message.kind === "linkClosed") {
+      const knownSirenLink =
+        row.role === Role.Siren &&
+        removal.sentAt !== undefined &&
+        ctx.view.sirens.sirens.get(device)?.paths.sockets.has(message.link) === true;
+      if (row.role !== Role.Sensor && (delivery !== undefined || knownSirenLink))
+        return finishRemoval(slice, ctx, device, true);
+    } else if (message.ref === delivery?.ref) {
+      const links = new Map(removal.links);
+      links.delete(message.link);
+      return unchanged(track(slice, row, { ...removal, links }, ctx));
+    }
+  }
+  return unchanged(slice);
 }
 
 /** The first authentic packet, a Started's firmware, a factory reset by the button. */
@@ -445,7 +676,8 @@ function heard(
 /** A forced site move left this sensor behind: state 5, to be paired again (D115, section 8). */
 function leftBehind(slice: RegistrySlice, device: DeviceId, ctx: Context): Step {
   const row = slice.devices.get(device);
-  if (row === undefined || row.state === DeviceState.LeftBehind) return unchanged(slice);
+  if (row === undefined || !isNamed(row.state) || row.state === DeviceState.LeftBehind)
+    return unchanged(slice);
   const behind: DeviceRow = { ...row, state: DeviceState.LeftBehind };
   return written(
     slice,
@@ -467,7 +699,7 @@ function gatewayUp(slice: RegistrySlice, gateway: DeviceId, ctx: Context): Step 
 export const handleRegistry: Handler<"registry"> = (slice, message, ctx) => {
   switch (message.kind) {
     case "boot":
-      return boot(slice, message.snapshot);
+      return boot(slice, message.snapshot, ctx);
     case "setupFrame":
       return identitySeen(slice, message, ctx);
     case "deviceAdded":
@@ -478,6 +710,20 @@ export const handleRegistry: Handler<"registry"> = (slice, message, ctx) => {
       return rename(slice, message.request, message.device, message.name, ctx);
     case "deviceRemoveRequest":
       return remove(slice, message.request, message.device, ctx);
+    case "removingPacket":
+    case "removalSent":
+      return removalProgress(slice, ctx, message);
+    case "linkClosed":
+    case "sendFailed":
+      return removalLink(slice, ctx, message);
+    case "timer": {
+      if (message.key.module !== "registry") return unchanged(slice);
+      const { device } = message.key;
+      const removal = slice.removals.get(device);
+      const row = slice.devices.get(device);
+      if (removal === undefined || row === undefined) return unchanged(slice);
+      return finishRemoval(slice, ctx, device, toldByQuiet(row, removal, ctx));
+    }
     case "accepted":
       return heard(slice, message, ctx);
     case "gatewayUp":

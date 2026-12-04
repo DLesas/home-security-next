@@ -32,6 +32,8 @@ export const DeviceState = {
   Removed: 4,
   /** Left behind by a forced site move: must be paired again (D115, section 8). */
   LeftBehind: 5,
+  /** Removed from the alarm, with its key retained until the final removal. */
+  Removing: 6,
 } as const;
 export type DeviceState = (typeof DeviceState)[keyof typeof DeviceState];
 
@@ -88,6 +90,7 @@ export interface DeviceRow {
   readonly development: boolean;
   readonly state: DeviceState;
   readonly addedMs: number;
+  /** When removal began while Removing, otherwise when the row was retired. */
   readonly removedMs: number | null;
 }
 

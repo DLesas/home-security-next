@@ -13,7 +13,7 @@ import type { Commanded, Reported } from "./state.ts";
 
 /** Every siren the hub knows: with no groups in M1a every sensor sounds every siren (D74). */
 export function sirenIds(view: HubState): readonly DeviceId[] {
-  return [...view.sirens.sirens.keys()];
+  return [...view.sirens.sirens].filter(([, entry]) => !entry.removing).map(([id]) => id);
 }
 
 /** A siren's name, for answers: the registry's (it owns names). */

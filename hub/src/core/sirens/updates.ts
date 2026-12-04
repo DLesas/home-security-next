@@ -327,7 +327,7 @@ export function keyChangesOwed(slice: SirensSlice, ctx: Context): Changing {
   for (const siren of slice.keyChangeOwed) {
     result = result.andThen((done) => {
       const entry = done.slice.sirens.get(siren);
-      if (entry === undefined) return ok(done);
+      if (entry === undefined || entry.removing) return ok(done);
       return sendKeyChange(
         done.slice,
         ctx,

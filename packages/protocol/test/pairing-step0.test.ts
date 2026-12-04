@@ -205,6 +205,8 @@ describe("the joint step 0's record kinds", () => {
       "firmware_reminder",
       "key_change_sent",
       "key_changed",
+      "device_told_removed",
+      "device_removal_unconfirmed",
       "presence_offer_away",
       "presence_offer_disarm",
       "group_sirens_gone",

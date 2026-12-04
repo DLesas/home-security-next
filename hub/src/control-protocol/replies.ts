@@ -95,6 +95,7 @@ const deviceState = z.enum([
   "contacted",
   "reset",
   "removed",
+  "removing",
   /** Left behind by a forced site move: must be paired again (D115). */
   "leftBehind",
 ]);
@@ -246,7 +247,13 @@ export const commandResult = z.discriminatedUnion("kind", [
     .readonly(),
   z.object({ kind: z.literal("usbErase"), port: z.string() }).readonly(),
   z.object({ kind: z.literal("deviceRename"), name: deviceName }).readonly(),
-  z.object({ kind: z.literal("deviceRemove"), name: deviceName }).readonly(),
+  z
+    .object({
+      kind: z.literal("deviceRemove"),
+      name: deviceName,
+      heartbeatSeconds: z.int().positive().optional(),
+    })
+    .readonly(),
   z.object({ kind: z.literal("sensorSet"), name: deviceName, version: unsigned(8) }).readonly(),
   z.object({ kind: z.literal("sirenSet"), name: deviceName, version: unsigned(8) }).readonly(),
   z.object({ kind: z.literal("gatewaySet"), name: deviceName, version: unsigned(8) }).readonly(),

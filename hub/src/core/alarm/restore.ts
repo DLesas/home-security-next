@@ -75,7 +75,12 @@ function restoredSensors(
   const readings = new Map(snapshot.deviceState.map((row) => [row.deviceId, row]));
   return new Map(
     snapshot.devices
-      .filter((device) => device.role === Role.Sensor && device.state !== DeviceState.Removed)
+      .filter(
+        (device) =>
+          device.role === Role.Sensor &&
+          device.state !== DeviceState.Removed &&
+          device.state !== DeviceState.Removing,
+      )
       .map((device): [DeviceId, SensorArming] => {
         const config = configs.get(device.id);
         const reading = readings.get(device.id);

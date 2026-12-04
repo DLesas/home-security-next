@@ -135,6 +135,8 @@ export function handleGatewayPacket(
   if (message.type !== MessageType.Hello) return reject("noSession");
   const keyUsed = unbound.value.keyUsed ?? "current";
   if (switched && keyUsed !== "next") return reject("badTag");
+  if (ctx.view.registry.removals.has(entry.device))
+    return handleHello(slice, entry, link, kind, header.value, message, bytes, ctx, keyUsed);
   const change = slice.keys.entries.get(entry.device);
   if (change !== undefined && (change.bothHeld || keyUsed === "current")) {
     // Under a key the hub held at the backup (D141): a Key change in place of the welcome.

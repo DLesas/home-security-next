@@ -237,7 +237,11 @@ export function formatResult(result: CommandResult): readonly string[] {
     case "deviceRename":
       return [`renamed to ${printable(result.name)}`];
     case "deviceRemove":
-      return [`removed ${printable(result.name)}: its key is deleted, its history kept`];
+      return [
+        result.heartbeatSeconds === undefined
+          ? `removing ${printable(result.name)}: it is being told now`
+          : `removing ${printable(result.name)}: it is told at its next report, within about ${result.heartbeatSeconds / 60} minutes; if it is out of range, reset it with its button`,
+      ];
     case "sensorSet":
     case "gatewaySet":
     case "sirenSet":

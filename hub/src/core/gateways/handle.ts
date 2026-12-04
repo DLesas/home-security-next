@@ -23,7 +23,7 @@ import {
   handleSiteMove,
 } from "./lifecycle.ts";
 import { handleGatewayPacket } from "./packets.ts";
-import { handleLinkClosed, handleUnproven } from "./sessions.ts";
+import { handleLinkClosed, handleUnproven, sendRemoval } from "./sessions.ts";
 import { handleRadioOut, handleSendFailed, handleTransmitTimeout } from "./transmit.ts";
 
 import { setGateway, siteSet, startSurvey } from "./survey.ts";
@@ -49,10 +49,19 @@ export const handleGateways: Handler<"gateways"> = (slice, message, ctx) => {
     case "deviceAdded":
       return handleAdded(slice, message, ctx);
     case "deviceRemoved":
+      if (ctx.view.registry.removals.has(message.device)) return done(slice);
       return handleRemoved(
         { ...slice, keys: withoutKeyChange(slice.keys, message.device) },
         message.device,
       );
+    case "deviceRemoving": {
+      const entry = slice.gateways.get(message.device);
+      if (entry === undefined) return done(slice);
+      const session = entry.live ?? entry.candidates.at(-1);
+      return session === undefined
+        ? handleRemoved(slice, message.device, true)
+        : sendRemoval(slice, entry, session, ctx);
+    }
     case "updateOffer":
       return onUpdateOffer(slice, message, ctx);
     case "siteMove":

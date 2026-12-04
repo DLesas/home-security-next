@@ -20,6 +20,7 @@ export const MessageType = {
   DisarmedNotice: 0x82,
   UpdateOffer: 0x83,
   KeyChange: 0x84,
+  Removed: 0x85,
   SirenCommand: 0x90,
   SirenSettings: 0x91,
   Welcome: 0xa0,

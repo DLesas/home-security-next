@@ -22,6 +22,7 @@ import {
   Role,
   type StartedImage,
 } from "@hsn/protocol";
+import type { KeyUsed } from "../model/cipher.ts";
 import type { Effect } from "../model/effects.ts";
 import type { LinkKind } from "../model/events.ts";
 import type { Context } from "../model/handler.ts";
@@ -34,6 +35,7 @@ const MS_PER_SECOND = 1000;
 import { rejection } from "../links/view.ts";
 import { asFault, clearTimer, done, type Outcome, setTimer, then, withGateway } from "./common.ts";
 import { EMPTY_CLOCK } from "./clock.ts";
+import { handleRemoved } from "./lifecycle.ts";
 import { deviceStateWrite } from "./persist.ts";
 import { decision, received, sent } from "./records.ts";
 import { sealToGateway } from "./seal.ts";
@@ -143,6 +145,46 @@ export function acceptedMessage(
   };
 }
 
+/** Sends Removed on a gateway session, then ends that session and its routes. */
+export function sendRemoval(
+  slice: GatewaysSlice,
+  entry: GatewayEntry,
+  session: Session,
+  ctx: Context,
+  under?: KeyUsed,
+): Outcome {
+  const message = { type: MessageType.Removed } as const;
+  return sealToGateway(ctx, entry, message, session.binding, slice.keys, under).andThen(
+    (sealed) => {
+      const { slice: sending, ref } = ownRef(withGateway(slice, sealed.entry));
+      return sent(
+        ctx,
+        entry.device,
+        message,
+        sealed.counter,
+        session.linkKind,
+        TxOutcome.HandedToLink,
+      ).andThen((record) =>
+        then(
+          done(sending, [
+            ...sealed.writes,
+            {
+              kind: "send",
+              link: session.link,
+              bytes: sealed.bytes,
+              ref,
+              counters: [{ device: entry.device, counter: sealed.counter }],
+            },
+            record,
+            { kind: "removalSent", device: entry.device, delivery: { link: session.link, ref } },
+          ]),
+          (current) => handleRemoved(current, entry.device, true),
+        ),
+      );
+    },
+  );
+}
+
 /** A hello (§6, §7): refused as `tooOld`, or a new unproven session answered at once. */
 export function handleHello(
   slice: GatewaysSlice,
@@ -153,6 +195,7 @@ export function handleHello(
   hello: Hello,
   bytes: Uint8Array,
   ctx: Context,
+  removalKey?: KeyUsed,
 ): Outcome {
   if (header.counter <= entry.highestAccepted) {
     return done(slice, [rejection({ device: entry.device }, "tooOld", bytes, header.address)]);
@@ -182,50 +225,69 @@ export function handleHello(
     candidates: [...entry.candidates.filter((c) => c.link !== link), session],
   };
   const welcome = { type: MessageType.Welcome, hubRandom } as const;
-  return sealToGateway(ctx, heard, welcome, welcomeBinding, slice.keys).andThen((sealed) => {
-    const { slice: refd, ref } = ownRef(withGateway(slice, sealed.entry));
-    const timed = setTimer(refd, {
-      at: monoAfterMs(
-        ctx.now.mono,
-        entry.config.statusIntervalS * MS_PER_SECOND + ctx.deps.rules.gateways.unprovenSessionMs,
-      ),
-      key: { module: "gateways", kind: "unprovenSession", link },
-    });
-    const hello_rx = received(ctx, entry.device, hello, header.counter, kind, "event");
-    if (hello_rx.isErr()) return err(hello_rx.error);
-    const rx = hello_rx.value;
-    const made = Result.combine([
-      sent(ctx, entry.device, welcome, sealed.counter, kind, TxOutcome.HandedToLink),
-      decision(ctx, {
-        kind: "gateway_welcomed",
-        device: entry.device,
-        cause: rx.seq,
-        value: header.counter,
-        detail: null,
-        durability: "routine",
-      }),
-    ]);
-    if (made.isErr()) return err(made.error);
-    const welcomed: readonly (Internal | Effect)[] = [
-      // The hello's counter is the gateway's highest: now, so a power cut cannot lose it (§4).
-      ...deviceStateWrite(timed, sealed.entry, "now"),
-      ...sealed.writes,
-      {
-        kind: "send",
-        link,
-        bytes: sealed.bytes,
-        ref,
-        counters: [{ device: entry.device, counter: sealed.counter }],
-      },
-      rx.record,
-      acceptedMessage(hello, sealed.entry, link, kind, rx.seq, header.counter),
-      ...made.value,
-    ];
-    return sendSettings(timed, sealed.entry, session, ctx).map((settings) => ({
-      slice: settings.slice,
-      out: [...welcomed, ...settings.out],
-    }));
-  });
+  return sealToGateway(ctx, heard, welcome, welcomeBinding, slice.keys, removalKey).andThen(
+    (sealed) => {
+      const { slice: refd, ref } = ownRef(withGateway(slice, sealed.entry));
+      if (removalKey !== undefined) {
+        // Firmware accepts Removed only after Welcome, with the established session binding.
+        return then(
+          done(refd, [
+            ...deviceStateWrite(refd, sealed.entry, "now"),
+            ...sealed.writes,
+            {
+              kind: "send",
+              link,
+              bytes: sealed.bytes,
+              ref,
+              counters: [{ device: entry.device, counter: sealed.counter }],
+            },
+          ]),
+          (current) => sendRemoval(current, sealed.entry, session, ctx, removalKey),
+        );
+      }
+      const timed = setTimer(refd, {
+        at: monoAfterMs(
+          ctx.now.mono,
+          entry.config.statusIntervalS * MS_PER_SECOND + ctx.deps.rules.gateways.unprovenSessionMs,
+        ),
+        key: { module: "gateways", kind: "unprovenSession", link },
+      });
+      const hello_rx = received(ctx, entry.device, hello, header.counter, kind, "event");
+      if (hello_rx.isErr()) return err(hello_rx.error);
+      const rx = hello_rx.value;
+      const made = Result.combine([
+        sent(ctx, entry.device, welcome, sealed.counter, kind, TxOutcome.HandedToLink),
+        decision(ctx, {
+          kind: "gateway_welcomed",
+          device: entry.device,
+          cause: rx.seq,
+          value: header.counter,
+          detail: null,
+          durability: "routine",
+        }),
+      ]);
+      if (made.isErr()) return err(made.error);
+      const welcomed: readonly (Internal | Effect)[] = [
+        // The hello's counter is the gateway's highest: now, so a power cut cannot lose it (§4).
+        ...deviceStateWrite(timed, sealed.entry, "now"),
+        ...sealed.writes,
+        {
+          kind: "send",
+          link,
+          bytes: sealed.bytes,
+          ref,
+          counters: [{ device: entry.device, counter: sealed.counter }],
+        },
+        rx.record,
+        acceptedMessage(hello, sealed.entry, link, kind, rx.seq, header.counter),
+        ...made.value,
+      ];
+      return sendSettings(timed, sealed.entry, session, ctx).map((settings) => ({
+        slice: settings.slice,
+        out: [...welcomed, ...settings.out],
+      }));
+    },
+  );
 }
 
 /** Closes `link` unless a live session still uses it (section 8). */

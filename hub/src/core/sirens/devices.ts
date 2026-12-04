@@ -114,7 +114,16 @@ export function onBoot(slice: SirensSlice, ctx: Context, event: Boot): Changing 
         : safeResumeSendCounter(ResumeStep.Hub, resume).mapErr((error) => fault(ctx, error));
     return counter
       .andThen((c) => entryFor(ctx, c, settings, history, trials.has(device.id) ? "trial" : "boot"))
-      .map((entry) => [device.id, entry, row === undefined] as const);
+      .map(
+        (entry) =>
+          [
+            device.id,
+            device.state === DeviceState.Removing
+              ? { ...entry, removing: true as const, reportNowWanted: false as const }
+              : entry,
+            row === undefined,
+          ] as const,
+      );
   });
   return Result.combine(entries).map((restored) => ({
     slice: {

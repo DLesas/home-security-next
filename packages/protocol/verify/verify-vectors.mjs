@@ -614,6 +614,10 @@ function decodeMessage(plaintext, direction) {
   const type = plaintext[0];
   if (direction !== undefined && (type >= 0x80 ? 1 : 0) !== direction) reject("wrongDirection");
   const m = MESSAGES[type];
+  if (type === 0x85) {
+    if (plaintext.length !== 1) reject("badLength");
+    return { type, fields: {} };
+  }
   if (!m) reject("unknownType", { messageType: type });
   return { type, fields: decodeFields(m.fields, plaintext.subarray(1))[0] };
 }

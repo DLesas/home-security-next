@@ -66,7 +66,7 @@ interface Answer {
   /** The answered packet: its counter is the binding, its path the way back. */
   readonly counter: number;
   readonly arrival: Arrival;
-  readonly cause: Seq;
+  readonly cause: Seq | undefined;
   /** The type of the answered packet, for a heartbeat's reply moment. */
   readonly answeredType: number;
   /** The version the answered packet names and its flag bit 7, for the rate. */
@@ -74,6 +74,7 @@ interface Answer {
   readonly atSendRate: boolean;
   /** The key to seal under: a Key change's is the one its packet came under. */
   readonly under: KeyUsed | undefined;
+  readonly heldUnits?: number;
 }
 
 /** The sensor's newest accepted packet, kept for the offer that may answer it in this step. */
@@ -172,10 +173,9 @@ function sendAnswer(ctx: Context, slice: SensorsSlice, answer: Answer): Result<S
         heartbeatMoment(
           ctx,
           entry.device,
-          entry.config.correctionUnits,
-          arrival.gateway,
-          arrival.gatewayMicros,
-        ),
+          answer.heldUnits ?? entry.config.correctionUnits,
+          arrival,
+        ).timing,
       )
     : eventLatest(ctx, arrival.endedAt, arrivalRate, rate);
   return timing.andThen((at) => {
@@ -230,6 +230,57 @@ function namedOf(
         atSendRate: entry.status?.listeningAtSendRate === true,
       };
   }
+}
+
+/** Answers a retired sensor on the same path and with the same binding as a normal reply. */
+export function onRemovingPacket(
+  slice: SensorsSlice,
+  packet: Extract<Internal, { kind: "removingPacket" }>,
+  ctx: Context,
+): Step {
+  const entry = slice.removing.get(packet.device);
+  if (entry === undefined) return ok({ slice, out: [] });
+  const { named, atSendRate } = namedOf(entry, packet.message);
+  const announcing = entry.announcing;
+  const heldUnits =
+    announcing?.version === named && announcing !== undefined
+      ? announcing.correctionUnits
+      : entry.config.correctionUnits;
+  return sendAnswer(ctx, slice, {
+    entry,
+    message: { type: MessageType.Removed },
+    counter: packet.counter,
+    arrival: packet.arrival,
+    cause: undefined,
+    answeredType: packet.message.type,
+    named,
+    atSendRate,
+    under: packet.keyUsed,
+    heldUnits,
+  }).map((sent) => {
+    const sensors = new Map(sent.slice.sensors);
+    const updated = sensors.get(entry.device) ?? entry;
+    sensors.delete(entry.device);
+    return {
+      slice: {
+        ...sent.slice,
+        sensors,
+        removing: new Map(slice.removing).set(entry.device, updated),
+      },
+      out: sent.out.flatMap((effect): Out[] =>
+        effect.kind === "send"
+          ? [
+              effect,
+              {
+                kind: "removalSent",
+                device: entry.device,
+                delivery: { link: effect.link, ref: effect.ref },
+              },
+            ]
+          : [effect],
+      ),
+    };
+  });
 }
 
 /** Firmware's Update offer for a sensor, in answer to the packet it names (m3-updates section 5). */

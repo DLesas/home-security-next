@@ -34,6 +34,7 @@ describe("sensor silence after its only gateway returns", () => {
       const hub = await RekeyHub.create();
       const front = hub.members.sensors[0] ?? expect.unreachable("no sensor");
       const gateway = hub.members.gateway.id;
+      expect(hub.command({ kind: "sensorSet", name: front.name, heartbeat: 1 })?.ok).toBe(true);
       expect(hub.command({ kind: "arm", sensors: [front.name], continue: false })?.ok).toBe(true);
       const late = front.packet(heartbeat());
       hub.radio(front.packet(heartbeat()));
@@ -41,6 +42,7 @@ describe("sensor silence after its only gateway returns", () => {
         (t) => t.key.kind === "silence" && t.key.sensor === front.id,
       );
       const period = (first?.at ?? expect.unreachable("no silence check")) - hub.now;
+      expect(period).toBe(630 * SECOND);
 
       hub.advance(period);
       expect(hub.decisions("gateway_offline", gateway)).toHaveLength(1);

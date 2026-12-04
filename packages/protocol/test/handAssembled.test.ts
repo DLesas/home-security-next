@@ -583,6 +583,21 @@ const cases: readonly Case[] = [
       plaintext: "84" + "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
     },
   },
+  {
+    name: "Removed bound to the sensor packet it answers",
+    message: { type: MessageType.Removed },
+    key: sensorKey,
+    direction: Direction.FromHub,
+    address: SENSOR,
+    counter: 12,
+    binding: counterBinding(41),
+    expected: {
+      clear: "18" + "4d3c2b1a" + "0c000000",
+      nonce: "4d3c2b1a" + "01" + "0c000000" + "00000000",
+      aad: "18" + "4d3c2b1a" + "0c000000" + "29000000",
+      plaintext: "85",
+    },
+  },
 ];
 
 describe("hand-assembled packets", () => {

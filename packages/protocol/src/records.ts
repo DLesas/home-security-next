@@ -445,6 +445,10 @@ export const M3M4_DECISION_KINDS = [
   "key_change_sent",
   /** A device's first packet under its new key: it switched. */
   "key_changed",
+  /** The hub sent Removed and the device went quiet or closed its link. */
+  "device_told_removed",
+  /** The removal deadline elapsed without confirmation from the device. */
+  "device_removal_unconfirmed",
   // docs/m3-design.md section 6 (presence, M5; the hub's rule is `app`'s, H1). Each is a
   // notification of the same kind, pushed with its one action (`armAway`, `disarm`), to the people
   // its detail names; nothing changes without a tap (D25).

@@ -68,6 +68,8 @@ export function onSirenTimer(
   const entry = slice.sirens.get(siren);
   if (entry === undefined) return unchanged(slice);
   const flight = entry.inFlight;
+  if (entry.removing && flight?.giveUpAt !== undefined && flight.giveUpAt <= now)
+    return unchanged(withFlight(slice, siren, entry, undefined));
   switch (key.kind) {
     case "wifiRepeat":
       if (flight?.nextWifi === undefined || flight.nextWifi > now) return unchanged(slice);

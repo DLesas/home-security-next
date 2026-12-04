@@ -402,11 +402,12 @@ function onRemoveRequest(
   ctx: Context,
   message: Message<"deviceRemoveRequest">,
 ) {
-  const removed = deviceById(ctx.view, message.device)?.state === DeviceState.Removed;
+  const state = deviceById(ctx.view, message.device)?.state;
+  const retired = state === DeviceState.Removing || state === DeviceState.Removed;
   const listed = [...slice.groups.values()].some(
     (g) => g.sensors.includes(message.device) || g.sirens.includes(message.device),
   );
-  if (!removed || !listed) return unchanged(slice);
+  if (!retired || !listed) return unchanged(slice);
   return onDeviceGone(slice, ctx, {
     siren: message.device,
     client: clientOfActorText(message.actor),

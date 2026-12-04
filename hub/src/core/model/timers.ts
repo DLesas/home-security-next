@@ -8,6 +8,8 @@ import type { ModuleName } from "./modules.ts";
 import type { Mono } from "./time.ts";
 
 export type TimerKey =
+  /** The next time a pending device removal can be settled. */
+  | { readonly module: "registry"; readonly kind: "removal"; readonly device: DeviceId }
   /** A Provision got no answer in 5 s ‡ (section 9). */
   | { readonly module: "setup"; readonly kind: "provisionAnswer"; readonly link: LinkId }
   /** Nothing from a gateway for 60 s: offline (§7, D97). */

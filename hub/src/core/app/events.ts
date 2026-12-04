@@ -308,9 +308,11 @@ export function deviceChanges(
   const now = new Map(rows.map((row) => [row.id, row]));
   for (const row of rows) {
     const old = sending.slice.devicesSeen.get(row.id);
+    if (row.state === DeviceState.Removed && old?.state === DeviceState.Removing) continue;
     if (
       old === row &&
       (row.state === DeviceState.Removed ||
+        row.state === DeviceState.Removing ||
         !deviceUpdateChanged(view, sending.slice.firmwareSeen, row.id))
     )
       continue;

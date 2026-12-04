@@ -78,7 +78,11 @@ export function isPoorLink(rules: HubRules, totals: LossTotals | undefined): boo
   return totals !== undefined && lossFraction(totals) > rules.silence.poorLinkLoss;
 }
 
-/** When a sensor last heard at `from` is silent: n × I + 30 s ‡ later (D107). */
+/** When a sensor is silent: the usual missed heartbeats, with time for two slowed heartbeats. */
 export function silentAt(rules: HubRules, from: Mono, missed: number, intervalMs: number): Mono {
-  return monoAfterMs(from, missed * intervalMs + rules.silence.sensorExtraMs);
+  const { sensorExtraMs, slowedHeartbeatIntervalMs } = rules.silence;
+  return monoAfterMs(
+    from,
+    Math.max(missed * intervalMs, 2 * slowedHeartbeatIntervalMs) + sensorExtraMs,
+  );
 }

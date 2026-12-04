@@ -238,6 +238,61 @@ describe("the automatic add of a gateway (D100, PR7)", () => {
     });
   }
 
+  test.each(["explicit add", "unplug and plug in"])(
+    "a removed USB gateway stays retired until %s",
+    (method) => {
+      const board = { role: Role.Gateway, chipId: CHIP_A, development: true } as const;
+      const { hub, link } = withBoard(board);
+      hub.frame(link, resultFrame(ProvisionResultCode.Accepted));
+      const name = `gateway-${toHex(CHIP_A)}`;
+      const device = deviceNamed(hub.state, name)?.id ?? expect.unreachable("no gateway");
+      expect(onlyReply(hub.command({ kind: "deviceRemove", name }).effects).ok).toBe(true);
+      expect(hub.state.registry.devices.get(device)?.state).toBe(DeviceState.Removing);
+      expect(provisionIn(hub.frame(link, identityFrame(board)))).toBeUndefined();
+
+      const effects =
+        method === "explicit add"
+          ? hub.command({ kind: "usbAdd", name, port: PORT }, entropy(le32(ADDRESS + 1), KEY_ONE))
+              .effects
+          : (() => {
+              hub.input({ kind: "linkClosed", link, reason: "remote" });
+              return hub.frame(
+                hub.openUsb(PORT).link,
+                identityFrame(board),
+                entropy(le32(ADDRESS + 1), KEY_ONE),
+              );
+            })();
+      expect(provisionIn(effects)?.address).toBe(ADDRESS + 1);
+      expect(hub.state.registry.devices.get(device)?.state).toBe(DeviceState.Removed);
+      expect(nowWrites(effects)).toContainEqual({
+        table: "device_keys",
+        op: "delete",
+        key: { deviceId: device },
+      });
+    },
+  );
+
+  test("the first attachment of a removed gateway after hub restart waits for a replug or explicit add", () => {
+    const board = { role: Role.Gateway, chipId: CHIP_A, development: true } as const;
+    const existing = withBoard(board);
+    existing.hub.frame(existing.link, resultFrame(ProvisionResultCode.Accepted));
+    const name = `gateway-${toHex(CHIP_A)}`;
+    const row = deviceNamed(existing.hub.state, name) ?? expect.unreachable("no gateway");
+    const hub = new Driver();
+    hub.boot(
+      snapshot({ devices: [{ ...row, state: DeviceState.Removed, name: `#${row.id}-${name}` }] }),
+    );
+    const { link } = hub.openUsb(PORT);
+    expect(provisionIn(hub.frame(link, identityFrame(board)))).toBeUndefined();
+    hub.input({ kind: "linkClosed", link, reason: "remote" });
+    const plugged = hub.frame(
+      hub.openUsb(PORT).link,
+      identityFrame(board),
+      entropy(le32(ADDRESS + 1), KEY_ONE),
+    );
+    expect(provisionIn(plugged)?.address).toBe(ADDRESS + 1);
+  });
+
   const leftAlone = [
     [
       "a gateway paired to another hub",

@@ -60,6 +60,7 @@ export const DEVICE_STATE_NAMES: Readonly<Record<number, string>> = {
   3: "reset_by_owner",
   4: "removed",
   5: "left_behind",
+  6: "removing",
 };
 
 const ROLE_NAMES: Readonly<Record<number, string>> = { 1: "sensor", 2: "siren", 3: "gateway" };

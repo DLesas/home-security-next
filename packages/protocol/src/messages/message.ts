@@ -1,7 +1,7 @@
 /** Every message type with its body, as one discriminated union keyed by `type`. */
 import { ByteReader, ByteWriter } from "../bytes.ts";
-import { taggedUnion, type VariantOf } from "../codec/layout.ts";
-import type { Result } from "../result.ts";
+import { layout, taggedUnion, type VariantOf } from "../codec/layout.ts";
+import { fail, type Result } from "../result.ts";
 import {
   forwardedPacketLayout,
   gatewaySettingsLayout,
@@ -43,6 +43,7 @@ const bodyLayouts = {
   [MessageType.DisarmedNotice]: disarmedNoticeLayout,
   [MessageType.UpdateOffer]: updateOfferLayout,
   [MessageType.KeyChange]: keyChangeLayout,
+  [MessageType.Removed]: layout([]),
   [MessageType.SirenCommand]: sirenCommandLayout,
   [MessageType.SirenSettings]: sirenSettingsLayout,
   [MessageType.Welcome]: welcomeLayout,
@@ -67,9 +68,10 @@ export function encodeMessage(message: Message): Uint8Array {
 
 /**
  * Decodes a packet's plaintext. A body shorter than its fields is `truncated`, bytes after the
- * known fields are ignored, and an unknown type gives `unknownType` with the type byte.
+ * known fields are ignored except for Removed, and an unknown type gives `unknownType` with the type byte.
  * Enumerated bytes are returned as read, listed or not (section 3); see isEnumValue.
  */
 export function decodeMessage(plaintext: Uint8Array): Result<Message> {
+  if (plaintext[0] === MessageType.Removed && plaintext.length > 1) return fail("badLength");
   return messageCodec.decode(new ByteReader(plaintext));
 }

@@ -140,7 +140,7 @@ export function roleName(role: number): RoleName | undefined {
 
 /** `devices.state` as the control protocol names it. */
 export type DeviceStateName =
-  "provisioning" | "paired" | "contacted" | "reset" | "removed" | "leftBehind";
+  "provisioning" | "paired" | "contacted" | "reset" | "removed" | "leftBehind" | "removing";
 
 const STATE_NAMES: Readonly<Record<DeviceState, DeviceStateName>> = {
   [DeviceState.Provisioning]: "provisioning",
@@ -148,6 +148,7 @@ const STATE_NAMES: Readonly<Record<DeviceState, DeviceStateName>> = {
   [DeviceState.Contacted]: "contacted",
   [DeviceState.ResetByOwner]: "reset",
   [DeviceState.Removed]: "removed",
+  [DeviceState.Removing]: "removing",
   [DeviceState.LeftBehind]: "leftBehind",
 };
 

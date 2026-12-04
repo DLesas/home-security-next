@@ -6,6 +6,7 @@
  * `at_ms` (rows keep `at_ms` from decreasing, so no time index is needed), and reads newest
  * first, with a limit.
  */
+import { MessageType } from "@hsn/protocol";
 import type { Database } from "bun:sqlite";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { desc } from "drizzle-orm";
@@ -17,12 +18,14 @@ import { type DeviceId, deviceId, HUB_DEVICE } from "../../core/model/ids.ts";
 import {
   type BootRow,
   DeviceState,
+  type DeviceRow,
   type DeviceStateRow,
   type HubAppKeys,
   type HubSigningKeys,
   type NotificationReadRow,
   type NotificationRow,
   Rekey,
+  TxOutcome,
 } from "../../core/model/rows.ts";
 import type { AuditTable, StateTable, StateTables } from "../../core/model/store.ts";
 import * as schema from "../../db/schema.ts";
@@ -154,8 +157,10 @@ export class SqliteReader implements Reader {
           : { signingPublic: keys.signingPublic, identity: keys.identity };
       const appKeys: HubAppKeys | undefined =
         keys?.appStaticPublic == null ? undefined : { appStaticPublic: keys.appStaticPublic };
+      const devices = all("devices");
       return {
-        devices: all("devices"),
+        devices,
+        removalSentMs: this.#removalSentMs(devices),
         sendCounters: all("send_counters"),
         hubKeys,
         site: one("site"),
@@ -210,6 +215,28 @@ export class SqliteReader implements Reader {
         },
       };
     });
+  }
+
+  /** Reads successful radio delivery records within each pending removal's lifetime. */
+  #removalSentMs(devices: readonly DeviceRow[]): ReadonlyMap<DeviceId, number> {
+    const sent = new Map<DeviceId, number>();
+    for (const row of devices) {
+      if (row.state !== DeviceState.Removing || row.removedMs === null) continue;
+      const tx = this.#db
+        .query<{ at_ms: number }, [number, DeviceId, number, number]>(
+          `SELECT at_ms FROM tx_event
+          WHERE seq >= ? AND device_id = ? AND type = ? AND outcome = ?
+          ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(
+          this.#firstSeqAt("tx_event", row.removedMs),
+          row.id,
+          MessageType.Removed,
+          TxOutcome.Sent,
+        );
+      if (tx !== null) sent.set(row.id, tx.at_ms);
+    }
+    return sent;
   }
 
   query(query: LogQuery): Result<readonly AuditRecord[], StorageError> {

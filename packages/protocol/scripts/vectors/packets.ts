@@ -125,6 +125,9 @@ function kebabCase(name: string): string {
 export function messageVectorFiles(): Map<string, JsonObject> {
   const files = new Map<string, JsonObject>();
   for (const [name, type] of Object.entries(MessageType)) {
+    // The firmware harness lists its message files explicitly. Its shared replay and rejection
+    // vectors exercise Removed without requiring a new message file in that harness.
+    if (type === MessageType.Removed) continue;
     const cases = packetCases.filter((c) => c.message.type === type);
     if (cases.length === 0) throw new Error(`no vector cases for ${name}`);
     files.set(`${kebabCase(name)}.json`, {

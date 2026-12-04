@@ -8,14 +8,14 @@
  * its records.
  */
 import { ok } from "neverthrow";
-import { Role, SirenAction } from "@hsn/protocol";
+import { MessageType, Role, SirenAction } from "@hsn/protocol";
 import type { Context, Handler } from "../model/handler.ts";
 import type { DomainMessage, Internal } from "../model/messages.ts";
 import { TxOutcome } from "../model/rows.ts";
 import { onBoot, onDeviceAdded, onSettingsRequest, onSiteMove } from "./devices.ts";
 import { type Changing, each, secondsUntil, then, txRecord, unchanged } from "./out.ts";
 import { onHeardCopy, onSirenPacket, reportNowIfOwed } from "./reports.ts";
-import { command, resumePoints } from "./send.ts";
+import { command, issue, resumePoints, transmit } from "./send.ts";
 import type { SirensSlice } from "./state.ts";
 import { onSirenTimer, settlePaths } from "./tick.ts";
 import { withTimers } from "./timers.ts";
@@ -88,7 +88,13 @@ function recordOutcome(
     outcome,
     gwSentUs: sentGatewayMicros ?? null,
     body: packet.body,
-  }).map((record) => ({ slice: { ...slice, sent }, out: [record] }));
+  }).map((record) => ({
+    slice: { ...slice, sent },
+    out:
+      outcome === TxOutcome.Sent && packet.type === MessageType.Removed
+        ? [record, { kind: "removalSent", device: packet.siren }]
+        : [record],
+  }));
 }
 
 function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
@@ -100,7 +106,21 @@ function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
       }));
     case "deviceAdded":
       return onDeviceAdded(slice, ctx, message);
+    case "deviceRemoving":
+      return issue(slice, ctx, message.device, { purpose: "removal" }, undefined);
+    case "removingPacket": {
+      const entry = slice.sirens.get(message.device);
+      const arrival = message.arrival;
+      if (!entry?.removing || arrival.path !== "wifi") return unchanged(slice);
+      const sockets = new Map(entry.paths.sockets).set(arrival.link, ctx.now.mono);
+      const updated = { ...entry, paths: { ...entry.paths, sockets } };
+      const next = { ...slice, sirens: new Map(slice.sirens).set(message.device, updated) };
+      return entry.paths.sockets.has(arrival.link)
+        ? unchanged(next)
+        : transmit(next, ctx, message.device, { wifi: true, lora: false });
+    }
     case "deviceRemoved": {
+      if (ctx.view.registry.removals.has(message.device)) return unchanged(slice);
       const left = slice.sirens.get(message.device);
       if (left === undefined) return unchanged(slice);
       const sirens = new Map(slice.sirens);

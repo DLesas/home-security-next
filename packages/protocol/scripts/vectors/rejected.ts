@@ -297,6 +297,20 @@ const rejectedPackets: readonly Rejected[] = [
     }).packet,
   },
   {
+    name: "authenticated Removed with a trailing body byte",
+    device: sensor,
+    expectedDirection: Direction.FromHub,
+    binding: counterBinding(44),
+    maxLength: radio,
+    packet: sealRaw({
+      device: sensor,
+      direction: Direction.FromHub,
+      counter: 21,
+      binding: counterBinding(44),
+      plaintext: fromHex("8500"),
+    }).packet,
+  },
+  {
     name: "authenticated heartbeat, body one byte short",
     device: sensor,
     ...toHub,
@@ -474,6 +488,20 @@ const replayed: readonly Replayed[] = [
     packet: sirenCommand(7000),
     rule: "strictlyHigher",
     stateBefore: 7000,
+  },
+  {
+    name: "siren: exact repeat of Removed",
+    device: siren,
+    expectedDirection: Direction.FromHub,
+    packet: sealRaw({
+      device: siren,
+      direction: Direction.FromHub,
+      counter: 7002,
+      binding: NO_BINDING,
+      plaintext: fromHex("85"),
+    }).packet,
+    rule: "strictlyHigher",
+    stateBefore: 7002,
   },
   {
     name: "siren: older command arriving late",

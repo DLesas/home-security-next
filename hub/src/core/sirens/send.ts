@@ -62,9 +62,12 @@ export function counterLow(counter: number): number {
 /** A packet to put in flight: a command with its action and seconds, or a settings version. */
 export type Packet =
   | { readonly purpose: "sirenCommand"; readonly action: number; readonly seconds: number }
-  | { readonly purpose: "sirenSettings"; readonly moveSettings: boolean };
+  | { readonly purpose: "sirenSettings"; readonly moveSettings: boolean }
+  | { readonly purpose: "removal" };
 
+/** The payload this command or settings flight carries. */
 function messageOf(entry: SirenEntry, packet: Packet): Message {
+  if (packet.purpose === "removal") return { type: MessageType.Removed };
   return packet.purpose === "sirenCommand"
     ? { type: MessageType.SirenCommand, action: packet.action, soundSeconds: packet.seconds }
     : settingsMessage(entry.settings);
@@ -170,6 +173,8 @@ export function transmit(
       ref: kept.ref,
       counters: [{ device: siren, counter: flight.counter }],
     });
+    if (flight.type === MessageType.Removed)
+      out.push({ kind: "removalSent", device: siren, delivery: { link, ref: kept.ref } });
     records.push(
       txRecord(ctx, {
         deviceId: siren,
@@ -242,79 +247,102 @@ export function issue(
   const entry = slice.sirens.get(siren);
   // The address is the registry's (section 2: the registry owns devices' addresses).
   const address = deviceById(ctx.view, siren)?.address;
-  if (entry === undefined || address === undefined) return unchanged(slice);
+  if (
+    entry === undefined ||
+    address === undefined ||
+    (entry.removing && packet.purpose !== "removal")
+  )
+    return unchanged(slice);
+  const removal = ctx.view.registry.removals.get(siren);
   const now = ctx.now.mono;
   const rules = ctx.deps.rules.sirens;
   const message = messageOf(entry, packet);
-  return fromProtocolResult(ctx, takeSendCounter(entry.counter))
-    .andThen((taken) =>
-      ctx.deps.cipher
-        .seal(siren, message, {
-          direction: Direction.FromHub,
-          address,
-          counter: taken.counter,
-          binding: NO_BINDING,
-          maxLength: MaxPacketLength.Radio,
-          // After the siren's switch to its new key in this run, its new key (D141).
-          ...(sealKeyOf(slice.keys, siren) === "next" ? { key: "next" as const } : {}),
-        })
-        .andThen((sealed) => safeEncodeMessage(message).map((plain) => ({ sealed, plain })))
-        .mapErr((error) => fault(ctx, error))
-        .map(({ sealed, plain }) => ({ taken, sealed, plain })),
-    )
-    .andThen(({ taken, sealed, plain }) => {
-      const flight: InFlight = {
-        purpose: packet.purpose,
-        action: packet.purpose === "sirenCommand" ? packet.action : undefined,
-        seconds: packet.purpose === "sirenCommand" ? packet.seconds : 0,
-        version: packet.purpose === "sirenSettings" ? entry.settings.version : undefined,
+  const sealedFlight = fromProtocolResult(ctx, takeSendCounter(entry.counter)).andThen((taken) =>
+    ctx.deps.cipher
+      .seal(siren, message, {
+        direction: Direction.FromHub,
+        address,
         counter: taken.counter,
-        packet: sealed,
-        type: message.type,
-        body: plain.subarray(1),
-        since: now,
-        nextWifi: after(now, rules.wifiRepeatMs),
-        nextLora: after(now, rules.loraRepeatMs),
-        giveUpAt: after(now, rules.giveUpMs),
-        slowRepeatAt: undefined,
-        moveSettings: packet.purpose === "sirenSettings" && packet.moveSettings,
-        cause,
-      };
-      // Settings replaced by a command wait for it; settings put in flight wait no more.
-      const replaced = entry.inFlight?.purpose === "sirenSettings" ? entry.inFlight : undefined;
-      const isSettings = packet.purpose === "sirenSettings";
-      const next: SirenEntry = {
-        ...entry,
-        counter: taken.state,
-        inFlight: flight,
-        settingsWanted: !isSettings && (entry.settingsWanted || replaced !== undefined),
-        moveSettings: !isSettings && (entry.moveSettings || replaced?.moveSettings === true),
-      };
-      const saved: Out =
-        taken.saveResumePoint === undefined
-          ? failingCommitWrites(slice.keys, siren, taken.state)
-          : [
-              writeNow({
-                table: "send_counters",
-                op: "upsert",
-                row: { deviceId: siren, resumePoint: taken.saveResumePoint },
-              }),
-            ];
-      const kind = packet.purpose === "sirenCommand" ? "siren_command" : "siren_settings";
-      // A command: its action, and its body as the protocol lays it out (action, then the
-      // seconds, 2 bytes little-endian, §6); settings: their version.
-      const value = packet.purpose === "sirenCommand" ? packet.action : entry.settings.version;
-      const detail =
-        packet.purpose === "sirenCommand" ? commandBody(packet.action, packet.seconds) : undefined;
-      const placed: SirensSlice = { ...slice, sirens: new Map(slice.sirens).set(siren, next) };
-      return decide(ctx, "routine", kind, siren, cause, value, detail).andThen((decision) =>
-        then(ok({ slice: placed, out: [...saved, decision] }), (s) =>
-          then(transmit(s, ctx, siren, { wifi: true, lora: true }), (sent) =>
-            noPathRecorded(sent, ctx, siren, cause),
-          ),
-        ),
+        binding: NO_BINDING,
+        maxLength: MaxPacketLength.Radio,
+        // After the siren's switch to its new key in this run, its new key (D141).
+        ...(sealKeyOf(slice.keys, siren) === "next" ? { key: "next" as const } : {}),
+      })
+      .andThen((sealed) => safeEncodeMessage(message).map((plain) => ({ sealed, plain })))
+      .mapErr((error) => fault(ctx, error))
+      .map(({ sealed, plain }) => ({ taken, sealed, plain })),
+  );
+  // Removal must leave the alarm even if this siren has no usable counter or key.
+  if (packet.purpose === "removal" && sealedFlight.isErr()) {
+    const retired = {
+      ...entry,
+      removing: true as const,
+      reportNowWanted: false as const,
+      offer: undefined,
+      inFlight: undefined,
+    };
+    return unchanged({ ...slice, sirens: new Map(slice.sirens).set(siren, retired) });
+  }
+  return sealedFlight.andThen(({ taken, sealed, plain }) => {
+    const flight: InFlight = {
+      purpose: packet.purpose === "removal" ? "sirenCommand" : packet.purpose,
+      action: packet.purpose === "sirenCommand" ? packet.action : undefined,
+      seconds: packet.purpose === "sirenCommand" ? packet.seconds : 0,
+      version: packet.purpose === "sirenSettings" ? entry.settings.version : undefined,
+      counter: taken.counter,
+      packet: sealed,
+      type: message.type,
+      body: plain.subarray(1),
+      since: now,
+      nextWifi: after(now, rules.wifiRepeatMs),
+      nextLora: after(now, rules.loraRepeatMs),
+      giveUpAt: after(removal?.startedAt ?? now, rules.giveUpMs),
+      slowRepeatAt: undefined,
+      moveSettings: packet.purpose === "sirenSettings" && packet.moveSettings,
+      cause,
+    };
+    // Settings replaced by a command wait for it; settings put in flight wait no more.
+    const replaced = entry.inFlight?.purpose === "sirenSettings" ? entry.inFlight : undefined;
+    const isSettings = packet.purpose === "sirenSettings";
+    const next: SirenEntry = {
+      ...entry,
+      ...(packet.purpose === "removal"
+        ? { removing: true as const, reportNowWanted: false as const, offer: undefined }
+        : {}),
+      counter: taken.state,
+      inFlight: flight,
+      settingsWanted: !isSettings && (entry.settingsWanted || replaced !== undefined),
+      moveSettings: !isSettings && (entry.moveSettings || replaced?.moveSettings === true),
+    };
+    const saved: Out =
+      taken.saveResumePoint === undefined
+        ? failingCommitWrites(slice.keys, siren, taken.state)
+        : [
+            writeNow({
+              table: "send_counters",
+              op: "upsert",
+              row: { deviceId: siren, resumePoint: taken.saveResumePoint },
+            }),
+          ];
+    const placed: SirensSlice = { ...slice, sirens: new Map(slice.sirens).set(siren, next) };
+    if (packet.purpose === "removal")
+      return then(ok({ slice: placed, out: saved }), (s) =>
+        transmit(s, ctx, siren, { wifi: true, lora: true }),
       );
-    });
+    const kind = packet.purpose === "sirenCommand" ? "siren_command" : "siren_settings";
+    // A command: its action, and its body as the protocol lays it out (action, then the
+    // seconds, 2 bytes little-endian, §6); settings: their version.
+    const value = packet.purpose === "sirenCommand" ? packet.action : entry.settings.version;
+    const detail =
+      packet.purpose === "sirenCommand" ? commandBody(packet.action, packet.seconds) : undefined;
+    return decide(ctx, "routine", kind, siren, cause, value, detail).andThen((decision) =>
+      then(ok({ slice: placed, out: [...saved, decision] }), (s) =>
+        then(transmit(s, ctx, siren, { wifi: true, lora: true }), (sent) =>
+          noPathRecorded(sent, ctx, siren, cause),
+        ),
+      ),
+    );
+  });
 }
 
 /** `no_path` when a new packet found neither a socket nor a gateway (section 8). */
