@@ -177,6 +177,11 @@ public:
    */
   void update_flag(const protocol::Reply& reply, Instant now);
 
+  /** Queues a fresh update query after the hub supplied Wi-Fi details in place of an offer. */
+  void query_again() {
+    query_wanted_ = true;
+  }
+
   /**
    * An update offer the role opened under its receiving rule, and the path it came by.
    */
