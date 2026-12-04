@@ -132,6 +132,7 @@ export function appConfig(release: boolean, identity: AppIdentity = deployment):
       entitlements: {
         "com.apple.security.application-groups": [identity.ios.appGroup],
         "aps-environment": release ? "production" : "development",
+        "com.apple.developer.usernotifications.time-sensitive": true,
       },
       infoPlist: {
         HomePushGroup: identity.ios.appGroup,
@@ -164,6 +165,7 @@ export function appConfig(release: boolean, identity: AppIdentity = deployment):
     plugins: [
       "expo-router",
       "./plugins/push-words.cjs",
+      ["./modules/push/app.plugin.cjs", identity.ios],
       // React Native's own WebSocket takes the hub's certificate at home only (D132; wave 0).
       "./plugins/hub-tls.cjs",
       // The app's storage stays out of Android's backups and device-to-device transfer, and the
