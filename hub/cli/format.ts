@@ -102,11 +102,12 @@ export function formatResult(result: CommandResult): readonly string[] {
         `alarm: ${result.alarm === null ? "none" : `since ${time(result.alarm.startedMs)}, set off by ${names(result.alarm.triggers)}, sounding ${names(result.alarm.sirens)}`}`,
         "",
         ...table(
-          ["SENSOR", "ARMED", "DOOR", "COUNTDOWN"],
+          ["SENSOR", "ARMED", "DOOR", "CONTACT", "COUNTDOWN"],
           result.sensors.map((s) => [
             printable(s.name),
             s.arm,
             s.door,
+            s.silent ? "silent" : "ok",
             s.countdownSecondsLeft === null ? "-" : `${s.countdownSecondsLeft} s`,
           ]),
         ),

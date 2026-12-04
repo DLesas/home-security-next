@@ -4,9 +4,12 @@
  */
 import type { CommandResult, ControlCommand } from "../../../src/core/model/control.ts";
 
-export const STATUS: CommandResult = {
+export const STATUS = {
   kind: "status",
-  sensors: [{ name: "front", arm: "armed", door: "closed", countdownSecondsLeft: null }],
+  sensors: [
+    { name: "front", arm: "armed", door: "closed", silent: true, countdownSecondsLeft: null },
+    { name: "back", arm: "armed", door: "closed", silent: false, countdownSecondsLeft: null },
+  ],
   alarm: null,
   sirens: [
     {
@@ -33,11 +36,11 @@ export const STATUS: CommandResult = {
   databaseBytes: null,
   historyShortened: false,
   longestTurnMs: 0,
-};
+} satisfies CommandResult;
 
 /** Every command of section 9: the words, the command the hub gets, its answer, and a line of output. */
 export const TABLE: readonly (readonly [string, ControlCommand, CommandResult, string])[] = [
-  ["status", { kind: "status" }, STATUS, "front   armed  closed  -"],
+  ["status", { kind: "status" }, STATUS, "front   armed  closed  silent   -"],
   // The control socket fills in the loop's figure (0 with no loop behind it, as here).
   ["status", { kind: "status" }, STATUS, "longest turn: 0.0 ms since the last status"],
   [

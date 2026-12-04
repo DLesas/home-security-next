@@ -138,7 +138,9 @@ const site = {
 const RESULTS: readonly unknown[] = [
   {
     kind: "status",
-    sensors: [{ name: "front", arm: "armed", door: "closed", countdownSecondsLeft: null }],
+    sensors: [
+      { name: "front", arm: "armed", door: "closed", silent: true, countdownSecondsLeft: null },
+    ],
     alarm: null,
     sirens: [
       {

@@ -118,7 +118,20 @@ async function hsn(args: string, stdin = ""): Promise<Run> {
   return { code, out, err };
 }
 
-import { TABLE } from "./table.ts";
+import { STATUS, TABLE } from "./table.ts";
+
+test("status shows each sensor's contact in the table and JSON", async () => {
+  answer = () => ok(STATUS);
+  const formatted = await hsn("status");
+  expect(formatted.out.slice(2, 5)).toEqual([
+    "SENSOR  ARMED  DOOR    CONTACT  COUNTDOWN",
+    "front   armed  closed  silent   -",
+    "back    armed  closed  ok       -",
+  ]);
+  const json = await hsn("--json status");
+  expect(json.code).toBe(ExitCode.Ok);
+  expect(json.out.join("\n")).toContain(JSON.stringify(STATUS.sensors));
+});
 
 describe("every command of section 9", () => {
   for (const [words, command, result, line] of TABLE) {
