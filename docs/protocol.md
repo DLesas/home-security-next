@@ -78,6 +78,7 @@ Milliseconds, from the formula in spike S2.
 | Update offer | 43 | 87 | 288 | 535 | 2,138 |
 | Key change | 34 | 77 | 247 | 453 | 1,810 |
 | Log entry over LoRa, longest | 50 | 98 | 329 | 616 | 2,302 |
+| Wi-Fi details, longest ‡ | 117 | about 200 | about 700 | about 1,300 | about 4,400 |
 
 ### Airtime budgets
 
@@ -132,7 +133,7 @@ Encryption is **AES-128-CCM with an 8-byte tag**, using the device's 16-byte key
 
 The address in the clear lets the hub find the key without trying them all. A packet from an unknown address is dropped at once, so a neighbouring system's traffic costs nothing. Two neighbouring systems sharing an address by chance still cannot read each other's packets; the tag check fails.
 
-The smallest packet is 18 bytes. The largest radio packets in this version are the hub's update offer, 43 bytes, and a log entry over LoRa, up to 50. A radio packet may be up to 255 bytes. Over WebSocket and USB a packet may be up to 1,024 bytes, which forwarded packets and log entries need.
+The smallest packet is 18 bytes. The largest radio packets in this version are the hub's update offer, 43 bytes, a log entry over LoRa, up to 50, and Wi-Fi details, up to 117. A radio packet may be up to 255 bytes. Over WebSocket and USB a packet may be up to 1,024 bytes, which forwarded packets and log entries need.
 
 ### Encoding rules
 
@@ -223,6 +224,7 @@ Packets recorded between a backup and its restore are never acted on by the rest
 | 0x83 | Update offer | hub | any device | any |
 | 0x84 | Key change | hub | any device | any |
 | 0x85 | Removed | hub | any device | any |
+| 0x86 | Wi-Fi details | hub | any device | any |
 | 0x90 | Siren command | hub | siren | LoRa and Wi-Fi at once |
 | 0x91 | Siren settings | hub | siren | LoRa, Wi-Fi |
 | 0xA0 | Welcome | hub | gateway | Wi-Fi, USB |
@@ -264,8 +266,9 @@ Sent once after every start-up. A sensor waking from deep sleep with its retaine
 | 7 | 1 | Settings version held |
 | 8 | 1 | Image flags: bit 0 on trial, bit 1 rolled back since the last confirmed image (M3, D134) |
 | 9 | 3 | Failed version: the version that was rolled back, zeros for none (M3) |
+| 12 | 1 | Wi-Fi version held, 0 for none (D151) |
 
-An older hub ignores the last two fields (section 11).
+An older hub ignores the last three fields (section 11).
 
 ### Update query (0x06)
 
@@ -278,6 +281,7 @@ Sent when a reply carries "update available", and on every (re)connection while 
 | 9 | 4 | Bytes held, up to the last checkpoint |
 | 13 | 1 | Battery, encoded as in sensor status |
 | 14 | 1 | Flags: bit 0 has Wi-Fi details, bit 1 on USB power or mains |
+| 15 | 1 | Wi-Fi version held, 0 for none (D151) |
 
 ### Update offer (0x83)
 
@@ -314,6 +318,16 @@ Sent only after a restore (section 7, "Key change after a restore"). Bound as th
 ### Removed (0x85)
 
 No body. It tells a device that the hub has removed it (section 7, "Removing a device", D149). Bound as the hub's other answers are: to a sensor, the counter of the packet it answers; to a siren, none, under the strictly higher rule, as settings; to a gateway, its connection's session value. A device that opens one answers nothing. Its body must be empty: unlike every other type, a Removed with extra bytes is dropped (section 3, "Encoding rules").
+
+### Wi-Fi details (0x86)
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | Wi-Fi version, 1 to 255; the hub counts it up at each change of the site's Wi-Fi and skips 0 |
+| 1 | 1 + up to 32 | Network name: length, then the name's bytes, as in the pairing data |
+| … | 1 + up to 64 | Password: length, then the password's bytes |
+
+The site's Wi-Fi network, sent to a device that is already paired (section 7, "Changing the site's Wi-Fi", D151). Bound as the hub's other answers are: to a sensor, the counter of the packet it answers; to a siren, none, under the strictly higher rule, as settings; to a gateway, its connection's session value. A name length of 0 is not valid.
 
 ### Reply (0x81)
 
@@ -359,6 +373,8 @@ No body. Bound to the door report that started the countdown. It also tells the 
 | 7 | 1 | Cell voltage, encoded as for sensors |
 | 8 | 1 | Chip temperature, °C, signed |
 | 9 | 1 | Reason: 0 regular report, 1 answer to a command, 2 LoRa check, 3 Wi-Fi report failed |
+| 10 | 1 | Wi-Fi version held, 0 for none (D151) |
+| 11 | 1 | Wi-Fi version that could not be joined, 0 for none: set when new details were tried and given up (section 7, "Changing the site's Wi-Fi") |
 
 ### Siren settings (0x91)
 
@@ -381,6 +397,8 @@ The siren answers with a report. It uses a new site channel or sending rate from
 | Hello | 0 | 8 | Gateway random value, new for every connection |
 | | 8 | 3 | Firmware version |
 | | 11 | 1 | Settings version held |
+| | 12 | 1 | Wi-Fi version held, 0 for none (D151) |
+| | 13 | 1 | Wi-Fi version that could not be joined, 0 for none |
 | Welcome | 0 | 8 | Hub random value |
 
 ### Gateway settings (0xA2)
@@ -680,6 +698,19 @@ A removed device is told, so that it stops sending and no longer holds "armed" (
 
 A device that is removed and paired again before it was told simply gets its new pairing: the old key is deleted at the new pairing.
 
+### Changing the site's Wi-Fi
+
+The site's Wi-Fi has a version, a byte the hub counts up at each change. A device gets the details in its pairing data with the version of that day, and reports the version it holds (0 for none): in Started, a sensor also in its update query, a siren in every report, a gateway in its hello. The hub sends Wi-Fi details (0x86) to a device that reports another version than the site's (D151).
+
+- **A siren** is sent them at once when the site's Wi-Fi changes, on both paths, and again on the pace of siren settings until its report shows the version held or the version given up. The LoRa path is the one that matters after a new router: the siren is off Wi-Fi by then.
+- **A gateway** is sent them on its connection, after the welcome when its hello shows another version, and at once at a change.
+- **A sensor** uses Wi-Fi only to fetch an update. It is sent them in answer to an update query that shows another version, in place of the offer; it stores them, and its next update query shows the new version and gets the offer. Nothing is sent to a sensor that has no update waiting.
+- **A siren or a gateway tries before it replaces.** It keeps the details it holds, tries the new ones, and makes them its own when it has joined the network with them. If it cannot join within 2 minutes ‡, it goes back to the details it held, reports the new version as one it could not join, and keeps reporting that until other details arrive. A mistyped password therefore never takes a device off a network that still works. The hub stops sending that version to that device and tells the people who manage the system which device could not join.
+- **A sensor replaces at once.** It has no working link to lose. If it cannot join when it fetches, its update status says so (reason 3) and the rollout holds it as today.
+- A device with no Wi-Fi details at all (paired before the site's Wi-Fi was set) is treated the same way: it reports version 0.
+
+At the slowest data rate the packet is over four seconds on air ‡. A sensor's listening window is for the start of a reply, not its length, so it need not be longer; the gateway's airtime on 869.525 MHz allows it.
+
 ### Hub restart
 
 1. The hub sends "report now" to every siren on both paths. A hub restored from a backup sends each siren a key change instead ("Key change after a restore").
@@ -710,6 +741,7 @@ A device that is removed and paired again before it was told simply gets its new
 | Bluetooth update window | 120 s ‡ | D138 |
 | Key changes to one device | at most one every 10 s ‡ | D141 |
 | Heartbeats with less than a fifth of the hour's airtime left | no closer together than 5 minutes, or the sensor's interval when longer | D150 |
+| New Wi-Fi details: how long a siren or gateway tries to join before going back | 2 minutes ‡ | D151 |
 | A removed device's key is kept | until it is told and then quiet for one heartbeat interval plus 30 s; at most three intervals plus 30 s, and at least 10 minutes ‡ | D149 |
 
 ## 9. Pairing data
@@ -727,6 +759,7 @@ The data a device receives when it is added (PR2). It is delivered over USB (sec
 | Data rates allowed, one bit per index | 1 |
 | Wi-Fi network name: length, then the name's bytes exactly as the network uses them | 1 + up to 32 |
 | Wi-Fi password: length, then the password's bytes | 1 + up to 64 |
+| Wi-Fi version of these details, 0 when none are set (D151). Last, so a device with older firmware ignores it | 1 |
 
 The site channel and the data rate allowed are the site's settings on the day the device is paired; the hub can change them later over the air (section 7, D115). Each pairing gives a new key, so counters restart at 1. The Wi-Fi name and password are carried as bytes, not text, so a device never has to check their encoding; a name the user types is encoded as UTF-8. A format version other than 1, or an address of 0 or 0xFFFFFFFF, makes the pairing data not valid.
 

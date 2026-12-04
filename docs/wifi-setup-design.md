@@ -1,6 +1,6 @@
 # Wi-Fi from the hub computer, and a Wi-Fi change that reaches paired devices
 
-Written 2026-12-04 for D151. A proposal: nothing here is built. Section 5 lists what the product owner still has to choose. "‡" marks a value or a system behaviour to be measured before it is relied on.
+Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5); section 3 is now specified in [protocol.md](protocol.md). Nothing here is built yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
 
 ## 1. What exists today
 
@@ -66,9 +66,13 @@ A new message, **Wi-Fi details**, from the hub to any device: the name and the p
 | Installer | The offer at install |
 | App | The suggested name on the Wi-Fi page, and each device's "has the current Wi-Fi" state |
 
-## 5. To choose
+## 5. Chosen by the product owner on 2026-12-04
 
-1. **Is the offer at install wanted, or only the command and the app's suggestion?** Recommended: all three. The installer is the one moment a person is at the hub computer with administrator rights already given.
-2. **When the hub computer moves to another network later, does the hub say so?** Recommended: yes, as a notification to people who may manage the system ("The hub computer is now on 'Y'. The alarm's Wi-Fi is still 'X'."), never an automatic change.
-3. **Does a device try new details before giving up the old ones?** Recommended: yes, as section 3 describes. The other way is simpler in the firmware and can cut a siren off on a typing mistake.
-4. **Order of building.** Recommended: section 3 first (it also repairs "paired before the Wi-Fi was set" and "new router"), then the command, the app's suggestion and the installer.
+1. **The offer is made at install, by the command on the hub computer, and as a suggested name in the app.** Where the hub computer is asked, it asks for administrator rights and reads the password too.
+2. **When the hub computer moves to another network, the hub says so** with a notification to the people who may manage the system. Nothing changes by itself.
+3. **A siren or a gateway tries new details before it gives up the old ones.**
+4. **Built first: a Wi-Fi change that reaches paired devices** ([protocol.md](protocol.md) section 7, "Changing the site's Wi-Fi"). Then the command, the app's suggestion and the installer's offer.
+
+## 6. Still open
+
+- **Reading the password when the request comes from the phone.** The app cannot raise a permission prompt on the hub computer. Either the password is typed in the app, or the installer sets up a small helper on the hub computer, with administrator rights, that the hub may ask for the password of the network the computer is on. With the helper, "use this computer's Wi-Fi" and the new-router notification work from the phone with one tap. Asked on 2026-12-04; not yet answered.
