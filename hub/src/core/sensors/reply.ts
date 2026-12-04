@@ -22,10 +22,10 @@ import type { CoreFault } from "../model/errors.ts";
 import type { KeyUsed } from "../model/cipher.ts";
 import type { Context } from "../model/handler.ts";
 import { type DeviceId, type Seq, moduleSendRef } from "../model/ids.ts";
-import type { Internal, RadioPurpose, RadioTiming } from "../model/messages.ts";
+import type { Arrival, Internal, RadioPurpose, RadioTiming } from "../model/messages.ts";
 import type { SensorConfigRow } from "../model/rows.ts";
 import { PACKAGE_SETTINGS_FIELDS, type SensorSettings } from "../model/settings.ts";
-import { MICROS_PER_MILLISECOND, type Mono } from "../model/time.ts";
+import { MICROS_PER_MILLISECOND, type Mono, monoAfterMs } from "../model/time.ts";
 import { fromProtocol, safeCounterBinding, safeEncodeMessage } from "../util/protocol-safe.ts";
 import { gatewayPowerDbm } from "../gateways/view.ts";
 import {
@@ -106,9 +106,8 @@ export function heartbeatMoment(
   ctx: Context,
   sensor: DeviceId,
   heldUnits: number,
-  gateway: DeviceId,
-  endedMicros: number,
-): RadioTiming {
+  arrival: Extract<Arrival, { path: "lora" }>,
+): { readonly timing: RadioTiming; readonly sendAt: Mono } {
   const waitMs = sensorWaitMs(
     ctx.view,
     sensor,
@@ -116,7 +115,14 @@ export function heartbeatMoment(
     ctx.deps.rules.replies.heartbeatReplyMomentMs,
   );
   const momentUs = Math.round(waitMs * MICROS_PER_MILLISECOND);
-  return { kind: "at", gateway, gatewayMicros: (endedMicros + momentUs) % GATEWAY_CLOCK_WRAP };
+  return {
+    timing: {
+      kind: "at",
+      gateway: arrival.gateway,
+      gatewayMicros: (arrival.gatewayMicros + momentUs) % GATEWAY_CLOCK_WRAP,
+    },
+    sendAt: monoAfterMs(arrival.endedAt, waitMs),
+  };
 }
 
 /**

@@ -174,9 +174,8 @@ function sendAnswer(ctx: Context, slice: SensorsSlice, answer: Answer): Result<S
           ctx,
           entry.device,
           answer.heldUnits ?? entry.config.correctionUnits,
-          arrival.gateway,
-          arrival.gatewayMicros,
-        ),
+          arrival,
+        ).timing,
       )
     : eventLatest(ctx, arrival.endedAt, arrivalRate, rate);
   return timing.andThen((at) => {

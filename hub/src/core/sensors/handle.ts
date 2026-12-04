@@ -139,9 +139,6 @@ function planReply(
   const update = offerWaiting(ctx.view, rules, ctx.now, entry.device);
   const following = isFollowing(ctx, entry, arrival);
   const settings = versionFor(ctx, entry, arrival);
-  // The countdown this very packet may have started: alarm runs before sensors (section 2).
-  const arming = replyArming(ctx.view, entry.device, ctx.now.mono);
-  const left = arming.countdownStarted ? arming.secondsLeft : undefined;
   const base = { entry, binding: counter, gateway: arrival.gateway, cause: record };
 
   if (message.type === MessageType.Heartbeat) {
@@ -159,18 +156,14 @@ function planReply(
       following,
       arrival,
     );
+    const { timing, sendAt } = heartbeatMoment(ctx, entry.device, heldUnits, arrival);
+    const { secondsLeft } = replyArming(ctx.view, entry.device, sendAt);
     const aheadMs = realIntervalMs(entry) * rules.slots.minIntervalFractionAhead;
     return orFault(ctx, nextHeartbeatTenths(ctx.view, entry.device, arrival.endedAt, aheadMs)).map(
       (tenths): Outgoing => ({
         ...base,
-        message: replyMessage(settings, left, tenths, update),
-        timing: heartbeatMoment(
-          ctx,
-          entry.device,
-          heldUnits,
-          arrival.gateway,
-          arrival.gatewayMicros,
-        ),
+        message: replyMessage(settings, secondsLeft, tenths, update),
+        timing,
         rate,
         purpose: "heartbeatReply",
         // Link checks are routine (30 days); a reply that carries a new version is an event.
@@ -180,6 +173,8 @@ function planReply(
     );
   }
 
+  // An immediate reply includes the countdown this event may have just started.
+  const { secondsLeft } = replyArming(ctx.view, entry.device, ctx.now.mono);
   // Door, cover, button, Started and log entries: always answered (§6, §7).
   // A log entries packet names no version: the sensor's most recent status packet decides (section 8).
   const isLog = message.type === MessageType.LogEntries;
@@ -206,7 +201,7 @@ function planReply(
   return tenths.andThen((next) =>
     eventLatest(ctx, arrival.endedAt, arrivalRate, rate).map((timing): Outgoing => ({
       ...base,
-      message: replyMessage(settings, left, next, update),
+      message: replyMessage(settings, secondsLeft, next, update),
       timing,
       rate,
       purpose: "eventReply",

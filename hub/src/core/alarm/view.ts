@@ -97,10 +97,11 @@ export function replyArming(
   now: Mono,
 ): { readonly armed: boolean; readonly countdownStarted: boolean; readonly secondsLeft: number } {
   const countdown = view.alarm.countdowns.get(sensor);
+  const secondsLeft = countdown === undefined ? 0 : secondsUntil(now, countdown.deadline);
   return {
     armed: armState(view, sensor) === ArmState.Armed,
-    countdownStarted: countdown !== undefined,
-    secondsLeft: countdown === undefined ? 0 : secondsUntil(now, countdown.deadline),
+    countdownStarted: secondsLeft > 0,
+    secondsLeft,
   };
 }
 
