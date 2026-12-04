@@ -1,0 +1,5 @@
+# Added after sdkconfig.defaults for a bench board with no door contact: the door input opens
+# and closes by itself every 120 s (CONFIG_HSN_BENCH_DOOR_CYCLE). Never for a wired board.
+#   idf.py -B build/doorcycle -DSDKCONFIG=build/doorcycle/sdkconfig \
+#     -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.doorcycle" build
+CONFIG_HSN_BENCH_DOOR_CYCLE=y

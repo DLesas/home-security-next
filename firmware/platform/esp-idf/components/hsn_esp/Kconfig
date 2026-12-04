@@ -17,4 +17,15 @@ menu "HSN firmware"
             CONFIG_LOG_MAXIMUM_LEVEL_DEBUG, which sdkconfig.bench sets with this. For the bench
             only: printing costs time on every event.
 
+    config HSN_BENCH_DOOR_CYCLE
+        bool "Open and close the door input by itself"
+        default n
+        help
+            For a bench board with nothing wired to the door and cover inputs. Both pins are held
+            closed by the chip's own pull-down, and a timer switches the door pin's pull so the
+            door reads open from 75 s to 120 s of every 120 s since start-up, and the cover reads
+            open for 15 s every 480 s, first at 150 s. The pins' interrupts, the settling time and
+            the reports are the real ones. sdkconfig.doorcycle sets this.
+            Never for a board with a door contact fitted.
+
 endmenu

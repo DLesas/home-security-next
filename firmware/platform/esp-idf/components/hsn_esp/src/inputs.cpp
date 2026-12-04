@@ -5,6 +5,9 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
+#if CONFIG_HSN_BENCH_DOOR_CYCLE
+#include "esp_timer.h"
+#endif
 #include "freertos/FreeRTOS.h"
 
 namespace hsn::esp {
@@ -19,6 +22,42 @@ gpio_num_t gpio(Pin pin) {
 std::size_t index_of(device::Input input) {
   return static_cast<std::size_t>(input);
 }
+
+#if CONFIG_HSN_BENCH_DOOR_CYCLE
+// Bench only (Kconfig HSN_BENCH_DOOR_CYCLE): the door and cover pins' own pulls are switched on a
+// timer, so a board with nothing wired to them opens its door at 75 s and closes it at 120 s of
+// every 120 s since start-up, and opens its cover for 15 s every 480 s.
+constexpr std::uint64_t kCycleStepUs = 15'000'000;
+constexpr unsigned kCycleSteps = 8;
+constexpr unsigned kCycleOpenStep = 5;
+constexpr unsigned kCoverEveryCycles = 4;
+constexpr unsigned kCoverOpenStep = 2;
+
+gpio_pull_mode_t pull_to(std::uint8_t level) {
+  return level != 0 ? GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY;
+}
+
+void door_cycle_step(void* /*context*/) {
+  static unsigned steps = 0;
+  steps += 1;
+  const unsigned step = steps % kCycleSteps;
+  const unsigned cycle = steps / kCycleSteps;
+  if (step == kCycleOpenStep) {
+    static_cast<void>(gpio_set_pull_mode(gpio(kBoard.door), pull_to(kBoard.door_open_level)));
+  } else if (step == 0) {
+    static_cast<void>(gpio_set_pull_mode(
+        gpio(kBoard.door), pull_to(static_cast<std::uint8_t>(kBoard.door_open_level == 0))));
+  }
+  // The cover opens for 15 s in every fourth cycle, while the door is closed: at 150 s after
+  // start-up and then every 480 s.
+  if (cycle % kCoverEveryCycles == 1 && step == kCoverOpenStep) {
+    static_cast<void>(gpio_set_pull_mode(gpio(kBoard.cover), pull_to(kBoard.cover_open_level)));
+  } else if (cycle % kCoverEveryCycles == 1 && step == kCoverOpenStep + 1) {
+    static_cast<void>(gpio_set_pull_mode(
+        gpio(kBoard.cover), pull_to(static_cast<std::uint8_t>(kBoard.cover_open_level == 0))));
+  }
+}
+#endif
 
 }  // namespace
 
@@ -85,8 +124,27 @@ bool Inputs::begin(InputSet set) {
       ESP_LOGE(kTag, "input on GPIO%d not configured", line.pin);
       return false;
     }
+#if CONFIG_HSN_BENCH_DOOR_CYCLE
+    if (i == index_of(device::Input::door) || i == index_of(device::Input::cover)) {
+      static_cast<void>(gpio_set_pull_mode(
+          gpio(line.pin), pull_to(static_cast<std::uint8_t>(line.active_level == 0))));
+    }
+#endif
     line.reported = level(line);
   }
+#if CONFIG_HSN_BENCH_DOOR_CYCLE
+  if (set.door) {
+    esp_timer_create_args_t args{};
+    args.callback = &door_cycle_step;
+    args.name = "door_cycle";
+    esp_timer_handle_t timer = nullptr;
+    if (esp_timer_create(&args, &timer) != ESP_OK ||
+        esp_timer_start_periodic(timer, kCycleStepUs) != ESP_OK) {
+      ESP_LOGE(kTag, "bench door cycle not started");
+    }
+    ESP_LOGW(kTag, "bench build: the door input opens and closes by itself");
+  }
+#endif
   return true;
 }
 
