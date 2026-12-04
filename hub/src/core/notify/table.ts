@@ -18,6 +18,8 @@ import { NO_CONTACT_REASON, ROLLED_BACK_REASON } from "../model/rows.ts";
 export interface Classified {
   readonly category: NotificationCategory;
   readonly critical: boolean;
+  /** Keeps the same-kind interval for a critical notice. */
+  readonly limitRepeats?: true;
   /** Delivered whatever a client's categories say: a category that cannot be turned off, or D97's case. */
   readonly mandatory: boolean;
   /**
@@ -125,6 +127,8 @@ export function classifyDecision(
       return warned.length === 0 ? undefined : row("armDisarm", false, warned);
     }
     // A heartbeat's unexpected door or cover (D114): the door's critical while its sensor is armed.
+    case "door_changes_missed":
+      return armed ? { ...row("stateUnexpected", true), limitRepeats: true } : undefined;
     case "door_state_unexpected":
       return row("stateUnexpected", armed);
     case "cover_state_unexpected":
@@ -285,9 +289,10 @@ export function scheduleWarnings(detail: Uint8Array | null): readonly DeviceId[]
 /**
  * No flood (section 7): a notification is not raised when one of the same kind about the same
  * device (or, naming no device, about the hub) was raised in the last 10 minutes ‡, unless it is
- * critical or its category is one of these.
+ * critical or its category is one of these. Missed-door notices keep the interval even while armed.
  */
 export function floodExempt(classified: Classified): boolean {
+  if (classified.limitRepeats === true) return false;
   const { category } = classified;
   return (
     classified.critical ||

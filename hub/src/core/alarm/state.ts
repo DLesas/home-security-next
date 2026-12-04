@@ -33,6 +33,8 @@ export interface SensorArming {
   readonly doorWarned: boolean;
   /** The change count a heartbeat showed ahead of `door` that has been warned about. */
   readonly changesWarned: number | undefined;
+  /** Wall time of the last accepted packet, including one accepted out of counter order. */
+  readonly lastAcceptedMs?: number | undefined;
 }
 
 /** A running entry countdown (AL3, AL4, D86, D106). */

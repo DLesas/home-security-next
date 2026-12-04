@@ -24,7 +24,7 @@ import {
   onDisarmSensors,
   onSirenTestRequest,
 } from "./commands.ts";
-import { onCountdownEnd, onSensorStatus, sensorStatus } from "./doors.ts";
+import { onCountdownEnd, onSensorPacket } from "./doors.ts";
 import { type Changed, type Changing, unchanged, writeNow } from "./out.ts";
 import { newSensor, onBoot, onDowntimeKnown, onSirenHeard } from "./restore.ts";
 import type { AlarmSlice } from "./state.ts";
@@ -43,8 +43,7 @@ function route(slice: AlarmSlice, message: Internal, ctx: Context): Changing {
       return onDowntimeKnown(slice, ctx, message.downtimeMs);
     case "accepted": {
       if (message.role === Role.Siren) return onSirenHeard(slice, ctx, message);
-      const status = message.role === Role.Sensor ? sensorStatus(message.message) : undefined;
-      return status === undefined ? unchanged(slice) : onSensorStatus(slice, ctx, message, status);
+      return message.role === Role.Sensor ? onSensorPacket(slice, ctx, message) : unchanged(slice);
     }
     case "timer":
       if (message.key.module !== "alarm") return unchanged(slice);

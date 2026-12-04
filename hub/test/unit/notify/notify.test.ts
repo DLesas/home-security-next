@@ -373,7 +373,11 @@ describe("the table (section 7)", () => {
   });
 
   test("never from the per-sensor armed and disarmed; nothing for a door while disarmed (D46)", () => {
-    const listed = new Set<string>([...cases.map((c) => c[0]), "schedule_ran"]);
+    const listed = new Set<string>([
+      ...cases.map((c) => c[0]),
+      "schedule_ran",
+      "door_changes_missed",
+    ]);
     for (const kind of DECISION_KINDS.filter((k) => !listed.has(k))) {
       expect(
         classifyDecision(kind, SENSOR, 1, Uint8Array.of(1, 0, 0, 0), FACTS_ARMED),
@@ -383,6 +387,18 @@ describe("the table (section 7)", () => {
     expect(runner.run(decisionRecord("report_while_disarmed"))).toEqual([]);
     expect(runner.run(decisionRecord("armed", { detail: Uint8Array.of(65) }))).toEqual([]);
     expect(runner.run(decisionRecord("disarmed", { detail: Uint8Array.of(65) }))).toEqual([]);
+  });
+
+  test("missed changes are critical only while armed and keep the repeat limit", () => {
+    expect(
+      classifyDecision("door_changes_missed", SENSOR, 1, null, FACTS_DISARMED),
+    ).toBeUndefined();
+    expect(classifyDecision("door_changes_missed", SENSOR, 1, null, FACTS_ARMED)).toMatchObject({
+      category: "stateUnexpected",
+      critical: true,
+      mandatory: true,
+      limitRepeats: true,
+    });
   });
 });
 
