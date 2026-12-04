@@ -220,6 +220,15 @@
       "error": "truncated"
     },
     {
+      "name": "authenticated Removed with a trailing body byte",
+      "key": "000102030405060708090a0b0c0d0e0f",
+      "expectedDirection": 1,
+      "binding": "2c000000",
+      "maxLength": 255,
+      "packet": "184d3c2b1a15000000e7ece756e06253475793",
+      "error": "badLength"
+    },
+    {
       "name": "authenticated heartbeat, body one byte short",
       "key": "000102030405060708090a0b0c0d0e0f",
       "expectedDirection": 0,
@@ -362,6 +371,17 @@
       "packet": "1881706f5e581b00009a423faa0ed02492dae1fc4e",
       "rule": "strictlyHigher",
       "stateBefore": 7000,
+      "rejection": "duplicate"
+    },
+    {
+      "name": "siren: exact repeat of Removed",
+      "key": "101112131415161718191a1b1c1d1e1f",
+      "expectedDirection": 1,
+      "binding": "",
+      "maxLength": 255,
+      "packet": "1881706f5e5a1b0000db659a5b99d9125bd2",
+      "rule": "strictlyHigher",
+      "stateBefore": 7002,
       "rejection": "duplicate"
     },
     {

@@ -10,7 +10,10 @@ import {
 } from "../src/index.ts";
 import { packetCases } from "../scripts/vectors/packetCases.ts";
 
-const samples: readonly Message[] = packetCases.map((c) => c.message);
+const samples: readonly Message[] = [
+  ...packetCases.map((c) => c.message),
+  { type: MessageType.Removed },
+];
 const knownTypes = new Set<number>(Object.values(MessageType));
 /** Types whose last field runs to the end of the body. */
 const openEnded = new Set<number>([
@@ -37,6 +40,7 @@ const fixedBodyLength: Readonly<Record<number, number>> = {
   [MessageType.DisarmedNotice]: 0,
   [MessageType.UpdateOffer]: 25,
   [MessageType.KeyChange]: 16,
+  [MessageType.Removed]: 0,
   [MessageType.SirenCommand]: 3,
   [MessageType.SirenSettings]: 8,
   [MessageType.Welcome]: 8,
@@ -78,10 +82,12 @@ describe("every message type", () => {
   test("bytes after the known fields are ignored", () => {
     for (const message of samples.filter((m) => !openEnded.has(m.type))) {
       for (const extra of [fromHex("00"), fromHex("ffffffff"), new Uint8Array(200).fill(0xaa)]) {
-        expect(decodeMessage(concatBytes(encodeMessage(message), extra))).toEqual({
-          ok: true,
-          value: message,
-        });
+        const decoded = decodeMessage(concatBytes(encodeMessage(message), extra));
+        const expected: ReturnType<typeof decodeMessage> =
+          message.type === MessageType.Removed
+            ? { ok: false, error: { code: "badLength" } }
+            : { ok: true, value: message };
+        expect(decoded).toEqual(expected);
       }
     }
   });
@@ -91,7 +97,7 @@ describe("every message type", () => {
       const result = decodeMessage(Uint8Array.of(type));
       if (!knownTypes.has(type)) {
         expect(result).toEqual({ ok: false, error: { code: "unknownType", messageType: type } });
-      } else if (type === MessageType.DisarmedNotice) {
+      } else if (fixedBodyLength[type] === 0) {
         expect(result.ok).toBe(true);
       } else {
         expect(result).toEqual({ ok: false, error: { code: "truncated" } });
