@@ -75,6 +75,7 @@ void SensorRole::rebase_clock(device::Instant now) {
   state_.button_pressed_at = now;
   state_.origin = now;
   state_.last_tx_end = now;
+  state_.heartbeat_tx_end = now;
   state_.chirped_at = device::Instant::never();
   state_.report_window_end = device::Instant::never();
   state_.heartbeat_window_end = device::Instant::never();

@@ -125,10 +125,10 @@ private:
                       device::Instant now);
   void on_sent(device::Instant at, device::Instant now);
   void on_send_failed(device::Instant now);
-  /** Encodes, checks the budget first, seals and sends; Status::deferred with deferred_until_. */
+  /** Checks airtime before sealing and sending; a probe stops after checking the budget. */
   template <typename Message>
   device::Status send_message(const Message& message, device::TxClass tx_class, TryKind kind,
-                              device::Instant now);
+                              device::Instant now, bool probe = false);
   device::Status start_send(const device::Sealed& sealed, const device::Transmission& transmission,
                             TryKind kind, device::Instant now);
   /** The site channel at the sending rate, or nothing when the pairing's channel is unknown. */
@@ -183,11 +183,15 @@ private:
   void plan_unslotted(device::Instant base);
   /** The heartbeat interval at the current rate, scaled by the clock correction (§6, §7). */
   device::Duration interval() const;
+  /** Minimum gap between heartbeats when routine airtime is unavailable. */
+  device::Duration heartbeat_floor() const;
+  /** Wakes for a budget-limited heartbeat before the next scheduled heartbeat if needed. */
+  void plan_heartbeat_retry(device::Instant at);
   /** Scales a sleep time by the hub's clock correction (§6, reply). */
   device::Duration corrected(device::Duration nominal) const;
   void run_heartbeat_timers(device::Instant now);
-  /** Sends a heartbeat; Status::ok when the port took it. */
-  device::Status send_heartbeat(device::Instant now);
+  /** Sends a heartbeat, or only attempts the airtime exception on a wake before its slot. */
+  device::Status send_heartbeat(device::Instant now, bool airtime_retry = false);
   void heartbeat_window_closed(device::Instant now);
   /** The hub's slot: the next heartbeat `tenths` after `answered_end`, the answered packet's end.
    */
@@ -242,6 +246,8 @@ private:
   device::Instant deferred_until_ = device::Instant::never();
   /** The latest deferral was an urgent packet waiting for the D111 gap. */
   bool deferred_past_limit_ = false;
+  /** The heartbeat in the radio port used the low-airtime exception. */
+  bool heartbeat_used_floor_ = false;
   std::array<std::uint32_t, device::kMaxBoundCandidates> candidates_{};
   std::array<std::uint8_t, protocol::kMaxRadioPacketSize> packet_{};
   /** RAM only: the update packet sent last, on either path, until the hub answers it. */
@@ -260,7 +266,7 @@ static_assert(sizeof(SensorState) <= device::kMaxRoleStateSize, "fits the retain
 
 template <typename Message>
 device::Status SensorRole::send_message(const Message& message, device::TxClass tx_class,
-                                        TryKind kind, device::Instant now) {
+                                        TryKind kind, device::Instant now, bool probe) {
   deferred_until_ = device::Instant::never();
   if (radio_held()) {
     // A packet is arriving, or a timed receive runs: nothing is sent over it (§8).
@@ -288,6 +294,9 @@ device::Status SensorRole::send_message(const Message& message, device::TxClass 
     deferred_until_ = admission.earliest;
     deferred_past_limit_ = admission.past_limit;
     return device::Status::deferred;
+  }
+  if (probe) {
+    return device::Status::ok;
   }
   const auto sealed =
       services_.channel.seal(message, protocol::Binding::none(), protocol::PacketLimit::radio,
