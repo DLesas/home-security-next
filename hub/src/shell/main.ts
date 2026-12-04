@@ -190,6 +190,10 @@ export async function runHub(
     readonly watch: Pick<UsbWatchOptions, "folders" | "list">;
   },
 ): Promise<number> {
+  if (options.watchUsb && process.env.NODE_ENV === "test") {
+    say("tests must pass --no-usb-watch (use --serial for explicit ports)");
+    return EXIT_CANNOT_START;
+  }
   const rules = DEFAULT_RULES;
   const trust = new SystemTimeTrust({
     probe: trusted.clockSynchronised === true ? undefined : probeFor(process.platform),
@@ -613,7 +617,7 @@ export async function runHub(
   const serial = new SerialLinks(registry, serialFixture?.open, report);
   const watch = new UsbWatch(serial, {
     extraPaths: options.serial,
-    ...(options.watchUsb ? {} : { folders: [] }),
+    discover: options.watchUsb,
     ...serialFixture?.watch,
     failed: report,
     started: () => {

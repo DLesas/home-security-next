@@ -15,7 +15,8 @@ import { chunksOf } from "../../../cli/files.ts";
 import { qrLines } from "../../../cli/qr.ts";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { toHex } from "@hsn/protocol";
+import { concatBytes, toHex } from "@hsn/protocol";
+import { eventAtDetail } from "@hsn/protocol/records";
 import type { AuditRecord } from "../../../src/core/model/audit.ts";
 import type {
   CommandResult,
@@ -118,7 +119,20 @@ async function hsn(args: string, stdin = ""): Promise<Run> {
   return { code, out, err };
 }
 
-import { TABLE } from "./table.ts";
+import { STATUS, TABLE } from "./table.ts";
+
+test("status shows each sensor's contact in the table and JSON", async () => {
+  answer = () => ok(STATUS);
+  const formatted = await hsn("status");
+  expect(formatted.out.slice(2, 5)).toEqual([
+    "SENSOR  ARMED  DOOR    CONTACT  COUNTDOWN",
+    "front   armed  closed  silent   -",
+    "back    armed  closed  ok       -",
+  ]);
+  const json = await hsn("--json status");
+  expect(json.code).toBe(ExitCode.Ok);
+  expect(json.out.join("\n")).toContain(JSON.stringify(STATUS.sensors));
+});
 
 describe("every command of section 9", () => {
   for (const [words, command, result, line] of TABLE) {
@@ -500,6 +514,35 @@ describe("M2's forms (m2-design.md section 6)", () => {
 });
 
 describe("output and input", () => {
+  test("log prints missed-door bounds and labels an unavailable or inverted window unknown", async () => {
+    const earlier = Date.UTC(2026, 11, 4, 12);
+    const later = earlier + 30_000;
+    records = [
+      [earlier, later],
+      [0, later],
+      [later, earlier],
+    ].map(([from, to], index) => ({
+      kind: "decision",
+      row: {
+        seq: seq(index + 1),
+        atMs: later,
+        clockOk: true,
+        kind: "door_changes_missed",
+        deviceId: deviceId(3),
+        causeSeq: null,
+        value: 1,
+        detail: concatBytes(eventAtDetail(from ?? 0), eventAtDetail(to ?? 0)),
+      },
+    }));
+    const run = await hsn("log");
+    expect(run.code).toBe(ExitCode.Ok);
+    expect(run.out).toEqual([
+      "2026-12-04T12:00:30.000Z decision door_changes_missed device 3 value 1 opening window 2026-12-04T12:00:00.000Z to 2026-12-04T12:00:30.000Z",
+      "2026-12-04T12:00:30.000Z decision door_changes_missed device 3 value 1 opening window unknown (A: unknown, B: 2026-12-04T12:00:30.000Z)",
+      "2026-12-04T12:00:30.000Z decision door_changes_missed device 3 value 1 opening window unknown (A: 2026-12-04T12:00:30.000Z, B: 2026-12-04T12:00:00.000Z)",
+    ]);
+  });
+
   test("--json prints the reply as one JSON line", async () => {
     answer = () => ok({ kind: "deviceRename", name: "porch" });
     const run = await hsn("--json device rename front porch");

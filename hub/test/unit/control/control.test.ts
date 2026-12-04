@@ -21,6 +21,16 @@ import {
   seq,
 } from "../../../src/core/model/ids.ts";
 import { type DeviceRow, DeviceState } from "../../../src/core/model/rows.ts";
+import { mono } from "../../../src/core/model/time.ts";
+import { MODULES } from "../../../src/core/step.ts";
+import {
+  Bench,
+  benchSensors,
+  heartbeat,
+  SECOND,
+  sensorSnapshot,
+} from "../../scenarios/sensors/bench.ts";
+import { standIns } from "../../scenarios/sensors/stand-ins.ts";
 import { setupCore } from "../setup/support/core.ts";
 import {
   CHIP_B,
@@ -406,6 +416,42 @@ describe("answers made from the state", () => {
     expect(onlyReply(hub.command({ kind: "status" }).effects)).toEqual({
       ok: true,
       result: status,
+    });
+  });
+
+  test("status shows a silent sensor until its next accepted packet", () => {
+    const sensors = benchSensors(1);
+    const b = new Bench(sensors, {
+      stand: standIns({
+        alarm: MODULES.alarm.handle,
+        control: MODULES.control.handle,
+        registry: MODULES.registry.handle,
+      }),
+    });
+    b.boot(sensorSnapshot(sensors, 5));
+    b.hear(b.seal(0, heartbeat(), 100), mono(SECOND), 5);
+    b.command({ kind: "status" }, 1);
+    expect(b.world.replies.at(-1)?.reply).toMatchObject({
+      ok: true,
+      result: { sensors: [{ name: "sensor-1", silent: false }] },
+    });
+
+    const silence = b.world.state.sensors.timers.find((t) => t.key.kind === "silence");
+    expect(silence).toBeDefined();
+    if (silence === undefined) return;
+    expect(b.world.advanceTo(silence.at).isOk()).toBe(true);
+    expect(b.decisions("sensor_silent")).toHaveLength(1);
+    b.command({ kind: "status" }, 2);
+    expect(b.world.replies.at(-1)?.reply).toMatchObject({
+      ok: true,
+      result: { sensors: [{ name: "sensor-1", silent: true }] },
+    });
+
+    b.hear(b.seal(0, heartbeat(), 101), mono(silence.at + SECOND), 5);
+    b.command({ kind: "status" }, 3);
+    expect(b.world.replies.at(-1)?.reply).toMatchObject({
+      ok: true,
+      result: { sensors: [{ name: "sensor-1", silent: false }] },
     });
   });
 

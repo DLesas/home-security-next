@@ -7,12 +7,18 @@
  * shows a door state or change count the hub did not expect is a warning, nothing more (D114).
  */
 import { ok } from "neverthrow";
-import { MessageType, type MessageOf } from "@hsn/protocol";
+import { concatBytes, MessageType, type MessageOf } from "@hsn/protocol";
+import { eventAtDetail } from "../model/decisions.ts";
 import type { Context } from "../model/handler.ts";
 import type { DeviceId } from "../model/ids.ts";
 import type { DomainMessage } from "../model/messages.ts";
 import { type AlarmTriggerKind, AlarmTriggerKind as TriggerKind, ArmState } from "../model/rows.ts";
-import { type Mono, MICROS_PER_MILLISECOND, MILLISECONDS_PER_SECOND } from "../model/time.ts";
+import {
+  type Mono,
+  MICROS_PER_MILLISECOND,
+  MILLISECONDS_PER_SECOND,
+  msBetween,
+} from "../model/time.ts";
 import { addTrigger, type SirenSource, waitForClose } from "./alarm.ts";
 import { setArm } from "./arm-state.ts";
 import { type Changing, decide, then, unchanged, writeNow } from "./out.ts";
@@ -36,7 +42,7 @@ function changesBetween(from: number, to: number): number {
 }
 
 /** A sensor status message, or undefined for any other message. */
-export function sensorStatus(message: Accepted["message"]): SensorStatus | undefined {
+function sensorStatus(message: Accepted["message"]): SensorStatus | undefined {
   switch (message.type) {
     case MessageType.Heartbeat:
     case MessageType.DoorChanged:
@@ -60,21 +66,23 @@ function armedAt(slice: AlarmSlice, arming: SensorArming): Mono | undefined {
     : undefined;
 }
 
-function withSensor(slice: AlarmSlice, sensor: DeviceId, arming: SensorArming): AlarmSlice {
-  return { ...slice, sensors: new Map(slice.sensors).set(sensor, arming) };
+/** Stores the sensor's state and the receipt time to use for the next packet. */
+function withSensor(
+  slice: AlarmSlice,
+  sensor: DeviceId,
+  arming: SensorArming,
+  lastAcceptedMs: number,
+): AlarmSlice {
+  return { ...slice, sensors: new Map(slice.sensors).set(sensor, { ...arming, lastAcceptedMs }) };
 }
 
-/** A sensor status packet accepted from a sensor this module knows. */
-export function onSensorStatus(
-  slice: AlarmSlice,
-  ctx: Context,
-  accepted: Accepted,
-  status: SensorStatus,
-): Changing {
+/** Applies any status rules and remembers when this sensor was heard. */
+export function onSensorPacket(slice: AlarmSlice, ctx: Context, accepted: Accepted): Changing {
   const arming = slice.sensors.get(accepted.device);
   if (arming === undefined) return unchanged(slice);
+  const status = sensorStatus(accepted.message);
   const local =
-    accepted.newest && status.flags.localAlarmSounded
+    accepted.newest && status?.flags.localAlarmSounded === true
       ? decide(ctx, "now", {
           kind: "local_alarm_reported",
           device: accepted.device,
@@ -82,15 +90,38 @@ export function onSensorStatus(
         }).map(({ message }) => ({ slice, out: [message] }))
       : unchanged(slice);
   return then(local, (current) => {
-    if (status.type === MessageType.DoorChanged)
+    if (status?.type === MessageType.DoorChanged)
       return onDoorReport(current, ctx, accepted, status);
-    if (!accepted.newest) return unchanged(current);
-    if (status.type === MessageType.Heartbeat) return onHeartbeat(current, ctx, accepted, status);
-    return ok({
-      slice: withSensor(current, accepted.device, { ...arming, doorNow: status.flags.doorOpen }),
-      out: [],
-    });
+    if (accepted.newest && status?.type === MessageType.Heartbeat)
+      return onHeartbeat(current, ctx, accepted, status);
+    const heard =
+      accepted.newest && status !== undefined
+        ? { ...arming, doorNow: status.flags.doorOpen }
+        : arming;
+    return unchanged(withSensor(current, accepted.device, heard, ctx.now.wall));
   });
+}
+
+/** Records the count and both bounds as D102 timestamps, with zero for an unavailable bound. */
+function missedChanges(
+  slice: AlarmSlice,
+  ctx: Context,
+  accepted: Accepted,
+  previousMs: number | undefined,
+  ageS: number,
+  count: number,
+): Changing {
+  const endedMs = ctx.now.wall - msBetween(packetEnd(accepted, ctx), ctx.now.mono);
+  return decide(ctx, "now", {
+    kind: "door_changes_missed",
+    device: accepted.device,
+    cause: accepted.record,
+    value: count,
+    detail: concatBytes(
+      eventAtDetail(previousMs ?? 0),
+      eventAtDetail(endedMs - ageS * MILLISECONDS_PER_SECOND),
+    ),
+  }).map(({ message }) => ({ slice, out: [message] }));
 }
 
 /**
@@ -118,7 +149,7 @@ function onHeartbeat(
     doorWarned: stateDiffers,
     changesWarned: countAhead > 0 ? status.doorChangeCount : undefined,
   };
-  const changed = unchanged(withSensor(slice, sensor, next));
+  const changed = unchanged(withSensor(slice, sensor, next, ctx.now.wall));
   const afterState = warnState
     ? then(changed, (s) =>
         decide(ctx, "now", {
@@ -130,12 +161,7 @@ function onHeartbeat(
     : changed;
   return warnCount
     ? then(afterState, (s) =>
-        decide(ctx, "now", {
-          kind: "door_changes_missed",
-          device: sensor,
-          cause: accepted.record,
-          value: countAhead,
-        }).map(({ message }) => ({ slice: s, out: [message] })),
+        missedChanges(s, ctx, accepted, arming.lastAcceptedMs, status.eventAgeSeconds, countAhead),
       )
     : afterState;
 }
@@ -154,23 +180,26 @@ function onDoorReport(
     accepted.newest && arming.door !== undefined
       ? changesBetween(arming.door.changeCount, status.doorChangeCount) - 1
       : 0;
-  const recorded: AlarmSlice = accepted.newest
-    ? withSensor(slice, sensor, {
+  const heard = accepted.newest
+    ? {
         ...arming,
         door: { open: status.flags.doorOpen, changeCount: status.doorChangeCount },
         doorNow: status.flags.doorOpen,
         doorWarned: false,
         changesWarned: undefined,
-      })
-    : slice;
+      }
+    : arming;
+  const recorded = withSensor(slice, sensor, heard, ctx.now.wall);
   const counted =
     missed > 0
-      ? decide(ctx, "now", {
-          kind: "door_changes_missed",
-          device: sensor,
-          cause: accepted.record,
-          value: missed,
-        }).map(({ message }) => ({ slice: recorded, out: [message] }))
+      ? missedChanges(
+          recorded,
+          ctx,
+          accepted,
+          arming.lastAcceptedMs,
+          status.eventAgeSeconds,
+          missed,
+        )
       : unchanged(recorded);
   return then(counted, (current) =>
     status.flags.doorOpen

@@ -34,6 +34,7 @@ const statusResult = z
             name: deviceName,
             arm: armShown,
             door: doorShown,
+            silent: z.boolean(),
             countdownSecondsLeft: z.int().min(0).nullable(),
           })
           .readonly(),

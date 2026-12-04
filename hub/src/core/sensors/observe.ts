@@ -10,6 +10,7 @@
  */
 import { ok, type Result } from "neverthrow";
 import { type Message, MessageType } from "@hsn/protocol";
+import { armState } from "../alarm/view.ts";
 import type { CoreFault } from "../model/errors.ts";
 import type { Context } from "../model/handler.ts";
 import type { Arrival, Internal } from "../model/messages.ts";
@@ -140,7 +141,14 @@ export function observe(
   const { message, arrival, counter, newest } = accepted;
   const rules = ctx.deps.rules;
   const counted = countLoss(ctx, entry, counter, newest, message.type === MessageType.Started);
-  if (!newest) return ok({ entry: counted, out: [], changed: false });
+  if (!newest) {
+    // Even a late accepted packet proves contact during the period after a gateway returns.
+    const heard =
+      typeof entry.gatewaySilence === "number"
+        ? { ...counted, heardAt: ctx.now.mono, gatewaySilence: undefined }
+        : counted;
+    return ok({ entry: heard, out: [], changed: false });
+  }
   const status = isStatus(message) ? message : undefined;
   const snr =
     arrival.path === "lora"
@@ -152,6 +160,7 @@ export function observe(
     ...counted,
     snr,
     heardAt: ctx.now.mono,
+    gatewaySilence: undefined,
     heardRate: arrival.path === "lora" ? arrival.dataRate : counted.heardRate,
     silent: false,
     // A restarted sensor has lost its slot until a reply gives it one again (section 8).
@@ -165,7 +174,14 @@ export function observe(
           },
   };
   return settingsChange(ctx, heard, status, arrival, following).map(({ change, fasterFrom }) => {
-    const applied = changeConfig(ctx, heard.config, change);
+    // Alarm has handled this door report, but any armedChanged message is still queued.
+    const arm =
+      message.type === MessageType.DoorChanged ? armState(ctx.view, entry.device) : undefined;
+    const applied = changeConfig(
+      ctx,
+      heard.config,
+      arm === undefined || arm === heard.config.arm ? change : { ...change, arm },
+    );
     return {
       entry: { ...heard, config: applied.config, fasterFrom },
       out: [],

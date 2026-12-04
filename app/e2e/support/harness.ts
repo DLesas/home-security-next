@@ -246,8 +246,7 @@ async function startHub(
         dataDir,
         "--port",
         String(ports.device),
-        // With boards, the hub watches their ports' folder and opens a port when it appears.
-        ...(serial.length === 0 ? ["--no-usb-watch"] : []),
+        "--no-usb-watch",
         "--app-ports",
         `${String(ports.lan)},${String(ports.console)}`,
         ...serial.flatMap((path) => ["--serial", path]),

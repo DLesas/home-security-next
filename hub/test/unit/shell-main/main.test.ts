@@ -11,7 +11,7 @@ import { DEFAULT_RULES } from "../../../src/core/model/rules.ts";
 import { SystemClock } from "../../../src/shell/clock/system-clock.ts";
 import { DEFAULT_PORT, parseMainArgs, runHub } from "../../../src/shell/main.ts";
 import { openStore } from "../../../src/shell/storage/store.ts";
-import { endProcesses, spawnTestHub, stopTestHub } from "../../world/processes.ts";
+import { endProcesses, spawnTestHub, spawnTracked, stopTestHub } from "../../world/processes.ts";
 
 const MAIN = join(import.meta.dir, "..", "..", "..", "src", "shell", "main.ts");
 const MIGRATIONS = join(import.meta.dir, "..", "..", "..", "drizzle");
@@ -106,6 +106,18 @@ describe("starts it refuses (section 10)", () => {
     const hub = spawnTestHub([MAIN, "--port", "nope"], "pipe");
     expect(await hub.exited).toBe(2);
     expect(await new Response(hub.stderr).text()).toContain("--port needs a number");
+  });
+
+  test("a test process without --no-usb-watch is refused before startup", async () => {
+    // Even if the discovery guard is broken, this file prevents the hub getting to serial setup.
+    const file = join(root, "discovery-must-be-refused");
+    writeFileSync(file, "x");
+    const hub = spawnTracked([process.execPath, MAIN, "--data", file], {
+      env: { ...process.env, NODE_ENV: "test" },
+      stderr: "pipe",
+    });
+    expect(await hub.exited).toBe(78);
+    expect(await new Response(hub.stderr).text()).toContain("tests must pass --no-usb-watch");
   });
 });
 

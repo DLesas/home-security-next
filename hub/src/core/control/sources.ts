@@ -7,6 +7,7 @@
 import { DataRate, dataRatesInMask, Role, SirenState, toHex } from "@hsn/protocol";
 import { alarmSummary, sensorSummary, sirenShould } from "../alarm/view.ts";
 import { gatewayConfig, gatewaySummaries } from "../gateways/view.ts";
+import { silent } from "../health/view.ts";
 import { knownDevice } from "../intake/view.ts";
 import { linkLabel } from "../links/view.ts";
 import type { CommandResult } from "../model/control.ts";
@@ -78,7 +79,7 @@ function status(view: HubState, now: Now): StatusResult {
     .filter((row) => row.role === Role.Sensor)
     .flatMap((row) => {
       const line = sensorSummary(view, row.id, now.mono);
-      return line === undefined ? [] : [{ name: row.name, ...line }];
+      return line === undefined ? [] : [{ name: row.name, ...line, silent: silent(view, row.id) }];
     });
   const run = alarmSummary(view);
   const sirens = sirenIds(view).flatMap((siren) => {

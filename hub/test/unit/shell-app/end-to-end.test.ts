@@ -306,16 +306,7 @@ function startHub(
   consolePort: number,
 ): ReturnType<typeof Bun.spawn> {
   return spawnTestHub(
-    [
-      MAIN,
-      "--data",
-      dataDir,
-      "--port",
-      "0",
-      "--no-usb-watch",
-      "--app-ports",
-      `${lanPort},${consolePort}`,
-    ],
+    [MAIN, "--data", dataDir, "--port", "0", "--app-ports", `${lanPort},${consolePort}`],
     "inherit",
   );
 }

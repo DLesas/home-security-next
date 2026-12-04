@@ -5,6 +5,7 @@
  * no text can steer the terminal.
  */
 import { concatBytes, decodeMessage, fromHex, MessageType, toHex } from "@hsn/protocol";
+import { eventAtOf } from "@hsn/protocol/records";
 import { Result } from "neverthrow";
 import type { CommandResult, ControlError, RecordJson } from "../src/control-protocol/index.ts";
 
@@ -68,6 +69,26 @@ function time(ms: number | null): string {
   return ms === null ? "never" : new Date(ms).toISOString();
 }
 
+const WALL_MS_BYTES = 8;
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
+/** Reads one wall timestamp, or null when the bound is unavailable. */
+function readDoorBound(bytes: Uint8Array): number | null {
+  const ms = eventAtOf(bytes);
+  return ms === undefined || ms === 0 || ms > MAX_DATE_MS ? null : ms;
+}
+
+/** Prints the known endpoints even when they do not form a usable opening window. */
+function missedDoorWindow(detail: string | null): string {
+  const bytes = detail === null ? undefined : safeFromHex(detail).unwrapOr(undefined);
+  if (bytes?.length !== 2 * WALL_MS_BYTES) return " opening window unknown";
+  const from = readDoorBound(bytes.subarray(0, WALL_MS_BYTES));
+  const to = readDoorBound(bytes.subarray(WALL_MS_BYTES));
+  if (from !== null && to !== null && from <= to)
+    return ` opening window ${time(from)} to ${time(to)}`;
+  return ` opening window unknown (A: ${from === null ? "unknown" : time(from)}, B: ${to === null ? "unknown" : time(to)})`;
+}
+
 function channelText(channel: number | null): string {
   return channel === null ? "not chosen" : `${CHANNEL_MHZ[channel] ?? channel} MHz`;
 }
@@ -102,11 +123,12 @@ export function formatResult(result: CommandResult): readonly string[] {
         `alarm: ${result.alarm === null ? "none" : `since ${time(result.alarm.startedMs)}, set off by ${names(result.alarm.triggers)}, sounding ${names(result.alarm.sirens)}`}`,
         "",
         ...table(
-          ["SENSOR", "ARMED", "DOOR", "COUNTDOWN"],
+          ["SENSOR", "ARMED", "DOOR", "CONTACT", "COUNTDOWN"],
           result.sensors.map((s) => [
             printable(s.name),
             s.arm,
             s.door,
+            s.silent ? "silent" : "ok",
             s.countdownSecondsLeft === null ? "-" : `${s.countdownSecondsLeft} s`,
           ]),
         ),
@@ -323,7 +345,8 @@ export function formatRecord(record: RecordJson): string {
     }
     case "decision": {
       const r = record.row;
-      return `${time(r.atMs)} decision ${printable(r.kind)}${r.deviceId === null ? "" : ` device ${r.deviceId}`}${r.value === null ? "" : ` value ${r.value}`}`;
+      const window = r.kind === "door_changes_missed" ? missedDoorWindow(r.detail) : "";
+      return `${time(r.atMs)} decision ${printable(r.kind)}${r.deviceId === null ? "" : ` device ${r.deviceId}`}${r.value === null ? "" : ` value ${r.value}`}${window}`;
     }
     case "deviceLog": {
       const r = record.row;

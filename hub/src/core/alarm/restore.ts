@@ -72,13 +72,14 @@ function restoredSensors(
   countdownDefaultS: number,
 ): ReadonlyMap<DeviceId, SensorArming> {
   const configs = new Map(snapshot.sensorConfig.map((row) => [row.deviceId, row]));
-  const readings = new Map(snapshot.deviceState.map((row) => [row.deviceId, row.reading]));
+  const readings = new Map(snapshot.deviceState.map((row) => [row.deviceId, row]));
   return new Map(
     snapshot.devices
       .filter((device) => device.role === Role.Sensor && device.state !== DeviceState.Removed)
       .map((device): [DeviceId, SensorArming] => {
         const config = configs.get(device.id);
-        const door = savedDoor(readings.get(device.id) ?? null);
+        const reading = readings.get(device.id);
+        const door = savedDoor(reading?.reading ?? null);
         return [
           device.id,
           {
@@ -90,6 +91,7 @@ function restoredSensors(
             doorNow: door?.open,
             doorWarned: false,
             changesWarned: undefined,
+            lastAcceptedMs: reading?.lastSeenMs,
           },
         ];
       }),
