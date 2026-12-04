@@ -86,6 +86,7 @@ export interface SirenPaths {
 
 /** One siren as this module keeps it. */
 export interface SirenEntry {
+  readonly removing?: true;
   /** The hub's counter to this siren (section 4); this module owns the key (section 2). */
   readonly counter: SendCounter;
   /** The current settings version (written now with every change, section 5). */

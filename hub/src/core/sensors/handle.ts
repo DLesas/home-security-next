@@ -20,7 +20,7 @@ import type { CoreFault } from "../model/errors.ts";
 import type { Context, Handled, Handler } from "../model/handler.ts";
 import type { DeviceId, RequestId } from "../model/ids.ts";
 import type { Internal, SensorSettingsChange } from "../model/messages.ts";
-import { ArmState, NEXT_SETTING_STAYS, PacketPath, TxOutcome } from "../model/rows.ts";
+import { ArmState, DeviceState, NEXT_SETTING_STAYS, PacketPath, TxOutcome } from "../model/rows.ts";
 import { monoAfterMs, msBetween } from "../model/time.ts";
 import type { TimerOf } from "../model/timers.ts";
 import { isLeftBehind } from "../site/view.ts";
@@ -50,7 +50,13 @@ import {
 import { isStatus, observe, versionNamed } from "./observe.ts";
 import { isKnownRate } from "./radio.ts";
 import { nextVersion } from "./settings.ts";
-import { onKeyChanged, onOldKeyPacket, onUpdateOffer, rememberAnswerable } from "./updates.ts";
+import {
+  onKeyChanged,
+  onOldKeyPacket,
+  onRemovingPacket,
+  onUpdateOffer,
+  rememberAnswerable,
+} from "./updates.ts";
 import {
   clearTimer,
   decisionMessage,
@@ -364,7 +370,7 @@ function onRadioResult(
       : slice;
   const next = { ...slotted, inFlight };
   return ctx.records.take().andThen((seq) => {
-    const tx = recordMessage("routine", {
+    const tx = recordMessage(sent && flight.type === MessageType.Removed ? "now" : "routine", {
       kind: "tx",
       table: flight.table,
       row: {
@@ -386,7 +392,11 @@ function onRadioResult(
       },
     });
     // A missed moment or a busy radio is the outcome on the `tx` row, not a decision (section 6).
-    return ok({ slice: next, out: [tx] });
+    const confirmation: Out[] =
+      sent && flight.type === MessageType.Removed
+        ? [{ kind: "removalSent", device: flight.device }]
+        : [];
+    return ok({ slice: next, out: [tx, ...confirmation] });
   });
 }
 
@@ -643,23 +653,33 @@ function onBoot(
   ctx: Context,
 ): Step {
   return restoreEntries(ctx, message.snapshot).map((sensors) => {
+    const active = new Map(sensors);
+    const removing = new Map<DeviceId, SensorEntry>();
+    for (const row of message.snapshot.devices) {
+      if (row.state !== DeviceState.Removing) continue;
+      const entry = active.get(row.id);
+      if (entry === undefined) continue;
+      active.delete(row.id);
+      removing.set(row.id, entry);
+    }
     const base: SensorsSlice = {
       ...slice,
       boot: message.boot.id,
       startedAt: ctx.now.mono,
-      sensors,
+      sensors: active,
+      removing,
       inFlight: new Map(),
       notices: new Map(),
       answerable: new Map(),
       keys: keyChangesFromSnapshot(message.snapshot, (device) => sensors.has(device)),
       timers: [],
     };
-    const settled = [...sensors.values()].reduce(
+    const settled = [...active.values()].reduce(
       (current, entry) => settle(ctx, current, entry),
       base,
     );
     const timers =
-      sensors.size === 0
+      active.size === 0
         ? settled.timers
         : setTimer(settled.timers, DAILY_LOSS_KEY, monoAfterMs(ctx.now.mono, MILLISECONDS_PER_DAY));
     return { slice: { ...settled, timers }, out: [] };
@@ -692,7 +712,13 @@ function onDeviceAdded(
   return ok({ slice: { ...settled, timers: daily }, out: [configWrite(config)] });
 }
 
-function onDeviceRemoved(slice: SensorsSlice, device: DeviceId): Step {
+/** Stops sensor work and retains only the entry needed to deliver Removed. */
+function onDeviceRemoved(slice: SensorsSlice, device: DeviceId, ctx: Context): Step {
+  const removing = new Map(slice.removing);
+  const entry = slice.sensors.get(device);
+  const pending = ctx.view.registry.removals.has(device);
+  if (pending && entry !== undefined) removing.set(device, entry);
+  else if (!pending) removing.delete(device);
   const left = slice.sensors.get(device)?.config.version;
   const retiredVersions =
     left === undefined ? slice.retiredVersions : new Map(slice.retiredVersions).set(device, left);
@@ -703,8 +729,17 @@ function onDeviceRemoved(slice: SensorsSlice, device: DeviceId): Step {
   const answerable = new Map(slice.answerable);
   answerable.delete(device);
   const timers = slice.timers.filter((t) => !("sensor" in t.key) || t.key.sensor !== device);
-  const keys = withoutKeyChange(slice.keys, device);
-  return unchanged({ ...slice, sensors, notices, answerable, keys, timers, retiredVersions });
+  const keys = pending ? slice.keys : withoutKeyChange(slice.keys, device);
+  return unchanged({
+    ...slice,
+    sensors,
+    removing,
+    notices,
+    answerable,
+    keys,
+    timers,
+    retiredVersions,
+  });
 }
 
 /** A move's confirmation or follow, written now (section 8). */
@@ -730,7 +765,9 @@ export const handleSensors: Handler<"sensors"> = (slice, message, ctx) => {
     case "deviceAdded":
       return onDeviceAdded(slice, message, ctx);
     case "deviceRemoved":
-      return onDeviceRemoved(slice, message.device);
+      return onDeviceRemoved(slice, message.device, ctx);
+    case "removingPacket":
+      return onRemovingPacket(slice, message, ctx);
     case "accepted":
       return onAccepted(slice, message, ctx);
     case "armedChanged":

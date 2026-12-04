@@ -236,36 +236,47 @@ describe("rename (section 9)", () => {
   });
 });
 
-describe("removal: the key is deleted, the history kept (section 9)", () => {
-  test("the row stays as removed under a retired name; key and resume point are deleted now", () => {
+describe("removal retains the row and history", () => {
+  test("the name is freed immediately and the unreachable sensor keeps its key for ten minutes", () => {
     const hub = booted([row(2, { name: "front" })]);
     const { effects } = hub.command({ kind: "deviceRemove", name: "front" });
     expect(onlyReply(effects)).toEqual({
       ok: true,
-      result: { kind: "deviceRemove", name: "front" },
+      result: { kind: "deviceRemove", name: "front", heartbeatSeconds: 180 },
     });
-    const ops = nowWrites(effects);
-    expect(ops).toContainEqual({
-      table: "device_keys",
-      op: "delete",
-      key: { deviceId: deviceId(2) },
-    });
-    expect(ops).toContainEqual({
-      table: "send_counters",
-      op: "delete",
-      key: { deviceId: deviceId(2) },
-    });
-    const kept = hub.state.registry.devices.get(deviceId(2));
-    expect(kept).toMatchObject({
-      state: DeviceState.Removed,
+    const device = deviceId(2);
+    expect(nowWrites(effects).some((op) => op.table === "device_keys")).toBe(false);
+    expect(hub.state.registry.devices.get(device)).toMatchObject({
+      state: DeviceState.Removing,
       name: "#2-front",
       address: row(2).address,
     });
-    expect(kept?.removedMs).not.toBeNull();
+    const list = onlyReply(hub.command({ kind: "devices" }).effects);
+    expect(list).toMatchObject({
+      ok: true,
+      result: { devices: [{ name: "#2-front", state: "removing" }] },
+    });
+    expect(nowWrites(hub.advance(599_999)).some((op) => op.table === "device_keys")).toBe(false);
+    const finished = hub.advance(1);
+    const ops = nowWrites(finished);
+    for (const table of ["device_keys", "send_counters"] as const) {
+      expect(ops).toContainEqual({ table, op: "delete", key: { deviceId: device } });
+    }
+    expect(hub.state.registry.devices.get(device)).toMatchObject({
+      state: DeviceState.Removed,
+      name: "#2-front",
+    });
     expect(ops.some((op) => op.op === "delete" && op.table === "devices")).toBe(false);
-    expect(hubEvents(effects).map((e) => [e.row.code, e.durability])).toEqual([
+    expect(hubEvents(finished).map((e) => [e.row.code, e.durability])).toEqual([
       ["device_removed", "now"],
     ]);
+    expect(
+      finished.flatMap((effect) =>
+        effect.kind === "record" && effect.record.kind === "decision"
+          ? [[effect.record.row.kind, effect.record.row.deviceId]]
+          : [],
+      ),
+    ).toContainEqual(["device_removal_unconfirmed", device]);
   });
 
   test("the name can be given again; the address is never given again", () => {

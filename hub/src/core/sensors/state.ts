@@ -114,6 +114,8 @@ export interface SensorsSlice {
   /** When this run started: silence counts from here at the latest (D107). */
   readonly startedAt: Mono;
   readonly sensors: ReadonlyMap<DeviceId, SensorEntry>;
+  /** Retired sensors retain only the settings and counters needed to answer with Removed. */
+  readonly removing: ReadonlyMap<DeviceId, SensorEntry>;
   readonly inFlight: ReadonlyMap<SendRef, InFlight>;
   readonly notices: ReadonlyMap<DeviceId, Notice>;
   /** The next `SendRef` this module hands out. */
@@ -136,6 +138,7 @@ export const EMPTY_SENSORS_SLICE: SensorsSlice = {
   boot: bootId(0),
   startedAt: mono(0),
   sensors: new Map(),
+  removing: new Map(),
   inFlight: new Map(),
   notices: new Map(),
   nextRef: 1,

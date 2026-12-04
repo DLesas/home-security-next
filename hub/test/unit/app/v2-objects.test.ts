@@ -305,7 +305,7 @@ describe("update-only changes to version 2 device objects", () => {
   test("a later update entry change cannot announce a removed device again", () => {
     const { hub, changes } = plannedUpdate();
     hub.command({ kind: "deviceRemove", name: "front" });
-    expect(hub.device(FRONT)?.state).toBe(DeviceState.Removed);
+    expect(hub.device(FRONT)?.state).toBe(DeviceState.Removing);
     withUpdate(hub, FRONT, DeviceUpdateState.Confirmed, UpdateHeld.No, UpdateMethod.OwnLink);
     expect(changes().map(({ what, device }) => [what, device.state])).toEqual([]);
   });

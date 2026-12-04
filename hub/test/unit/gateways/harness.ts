@@ -43,6 +43,7 @@ import {
   type GatewayConfigRow,
   type SiteRow,
 } from "../../../src/core/model/rows.ts";
+import { EMPTY_REGISTRY_SLICE } from "../../../src/core/registry/state.ts";
 import type { HubState } from "../../../src/core/model/state.ts";
 import { type Mono, mono, monoAfterMs } from "../../../src/core/model/time.ts";
 import { EFFECT_KINDS } from "../../../src/core/model/effects.ts";
@@ -178,13 +179,12 @@ export function toHub(
 }
 
 /**
- * The state these two modules read: their own slices. The rest of `HubState` is left out on
- * purpose, so these tests do not load the other modules (their owners are mid-edit); neither
- * module reads another's slice.
+ * The slices the link and gateway handlers read, including registry removal state.
  */
 function ownState(): HubState {
-  const own: Pick<HubState, "links" | "gateways"> = {
+  const own: Pick<HubState, "links" | "gateways" | "registry"> = {
     links: EMPTY_LINKS_SLICE,
+    registry: EMPTY_REGISTRY_SLICE,
     gateways: EMPTY_GATEWAYS_SLICE,
   };
   return own as HubState;

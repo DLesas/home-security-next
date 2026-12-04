@@ -27,6 +27,7 @@ export function pathDeadlines(
   readonly loraLost: Mono | undefined;
   readonly silent: Mono | undefined;
 } {
+  if (entry.removing) return { wifiLost: undefined, loraLost: undefined, silent: undefined };
   const { paths } = entry;
   const lastAny = mono(Math.max(paths.wifiAt, paths.loraAt));
   return {

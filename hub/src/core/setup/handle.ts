@@ -476,8 +476,20 @@ function add(
 function identityArrived(acc: Acc, ctx: Context, board: UsbBoard, identity: Identity): Step {
   const hub = hubSigning(ctx.view);
   const belongs = belonging(identity, hub?.identity);
-  const updated: UsbBoard = { ...board, identity };
-  const kept: Acc = { slice: withBoard(acc.slice, updated), out: acc.out };
+  const chip = toHex(identity.chipId);
+  const firstAfterBoot = acc.slice.removedGatewayChips.has(chip);
+  const updated: UsbBoard = {
+    ...board,
+    identity,
+    ...(firstAfterBoot ? { suppressAutoAdd: true } : {}),
+  };
+  const removedGatewayChips = firstAfterBoot
+    ? new Set([...acc.slice.removedGatewayChips].filter((removed) => removed !== chip))
+    : acc.slice.removedGatewayChips;
+  const kept: Acc = {
+    slice: { ...withBoard(acc.slice, updated), removedGatewayChips },
+    out: acc.out,
+  };
   const role = roleName(identity.role) ?? `role ${identity.role}`;
   return record(
     kept,
@@ -496,7 +508,7 @@ function identityArrived(acc: Acc, ctx: Context, board: UsbBoard, identity: Iden
     {
       link: board.label,
       role: roleName(identity.role) ?? String(identity.role),
-      chip: toHex(identity.chipId),
+      chip,
       // As `devices.firmware`: major × 65,536 + minor × 256 + patch.
       firmware: firmwareNumber(identity.firmwareVersion),
       // `unpaired`, `ours` or `other`: whether it is paired, and to this hub.
@@ -520,7 +532,8 @@ function identityArrived(acc: Acc, ctx: Context, board: UsbBoard, identity: Iden
       );
     }
     const busy = exchange?.deadline !== undefined;
-    const automatic = !busy && identity.role === Role.Gateway && belongs === "unpaired";
+    const automatic =
+      !busy && !updated.suppressAutoAdd && identity.role === Role.Gateway && belongs === "unpaired";
     return automatic
       ? provision(done, ctx, updated, { kind: "automatic" }, gatewayName(identity.chipId))
       : ok(done);
@@ -786,11 +799,24 @@ function linkOpened(acc: Acc, ctx: Context, link: LinkId, label: string): Step {
 }
 
 function booted(slice: SetupSlice, snapshot: DurableSnapshot): Step {
+  const latestByChip = new Map<string, DeviceRow>();
+  for (const row of snapshot.devices) {
+    if (row.role !== Role.Gateway) continue;
+    const chip = toHex(row.chipId);
+    const prior = latestByChip.get(chip);
+    if (prior === undefined || row.id > prior.id) latestByChip.set(chip, row);
+  }
+  const removedGatewayChips = new Set(
+    [...latestByChip]
+      .filter(([, row]) => row.state === DeviceState.Removing || row.state === DeviceState.Removed)
+      .map(([chip]) => chip),
+  );
   return ok({
     slice: {
       ...slice,
       timers: [],
       boards: new Map(),
+      removedGatewayChips,
       // A device still provisioning keeps its committed key, so a retry sends it again (section 9).
       retryKeys: new Map(snapshot.provisioningKeys),
       pairings: new Map(),
@@ -828,6 +854,22 @@ export const handleSetup: Handler<"setup"> = (slice, message, ctx) => {
           actor: message.actor,
         }),
       );
+    case "deviceRemoving": {
+      const row = deviceById(ctx.view, message.device);
+      if (row?.role !== Role.Gateway) return done(ok(acc));
+      const gateway = ctx.view.gateways.gateways.get(row.id);
+      const boards = new Map(slice.boards);
+      for (const board of boards.values()) {
+        if (
+          gateway?.live?.link === board.link ||
+          gateway?.candidates.some((session) => session.link === board.link) === true ||
+          (board.identity !== undefined && toHex(board.identity.chipId) === toHex(row.chipId))
+        ) {
+          boards.set(board.link, { ...board, suppressAutoAdd: true });
+        }
+      }
+      return done(ok({ ...acc, slice: { ...slice, boards } }));
+    }
     case "deviceRemoved": {
       // A row left behind and added again is `deviceRemoved` just before its `deviceAdded`, still
       // left behind (`kept.ts`): the key drawn for it stays. A removal or reset retires the row

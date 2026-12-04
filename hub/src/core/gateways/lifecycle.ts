@@ -117,7 +117,8 @@ export function handleBoot(
       uptimeS: restored.uptimeS,
       noise: restoredNoise(restored.baseline, ctx.now.mono, EMPTY_NOISE),
     };
-    next = offlineTimer(withGateway(next, entry), row.id, ctx.now.mono, ctx);
+    next = withGateway(next, entry);
+    if (row.state !== DeviceState.Removing) next = offlineTimer(next, row.id, ctx.now.mono, ctx);
   }
   return done(next);
 }
@@ -135,23 +136,25 @@ export function handleAdded(
   return done(next, [configWrite(message.device, config)]);
 }
 
-/** A gateway was removed: its key is gone, so its sessions end and its links close. */
-export function handleRemoved(slice: GatewaysSlice, device: DeviceId): Outcome {
+/** Ends gateway sessions, retaining the counter during removal and USB for setup commands. */
+export function handleRemoved(slice: GatewaysSlice, device: DeviceId, pending = false): Outcome {
   const entry = slice.gateways.get(device);
   if (entry === undefined) return done(slice);
   const resolved = resolveRequests(slice, entry, () => true, TxOutcome.NoResult);
-  const links = new Set([
-    ...(entry.live === undefined ? [] : [entry.live.link]),
-    ...entry.candidates.map((c) => c.link),
-  ]);
+  const sessions = [...entry.candidates, ...(entry.live === undefined ? [] : [entry.live])];
   const gateways = new Map(resolved.slice.gateways);
-  gateways.delete(device);
+  if (pending) {
+    gateways.set(device, { ...resolved.entry, live: undefined, candidates: [], offline: true });
+  } else {
+    gateways.delete(device);
+  }
   let next: GatewaysSlice = { ...resolved.slice, gateways };
   next = clearTimer(next, { module: "gateways", kind: "offline", gateway: device });
   const closes: Effect[] = [];
-  for (const link of links) {
+  for (const { link, linkKind } of sessions) {
     next = clearTimer(next, { module: "gateways", kind: "unprovenSession", link });
-    closes.push({ kind: "close", link, reason: "gateway removed" });
+    if (!pending || linkKind !== "usb")
+      closes.push({ kind: "close", link, reason: "gateway removed" });
   }
   const down: Internal[] =
     entry.live === undefined ? [] : [{ kind: "gatewayDown", gateway: device }];

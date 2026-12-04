@@ -13,7 +13,12 @@ import type { PeopleSlice } from "./state.ts";
 /** Every sensor not removed: what "every permission" covers (D33: per sensor). */
 export function sensorIds(view: HubState): readonly DeviceId[] {
   return registeredDevices(view)
-    .filter((row) => row.role === Role.Sensor && row.state !== DeviceState.Removed)
+    .filter(
+      (row) =>
+        row.role === Role.Sensor &&
+        row.state !== DeviceState.Removed &&
+        row.state !== DeviceState.Removing,
+    )
     .map((row) => row.id);
 }
 

@@ -48,7 +48,7 @@ test("a disarmed sensor in an open rollout can be removed and its update is canc
     body: { device: FRONT },
   });
   expect(errorOf(replyTo(removing.effects, conn))).toBeUndefined();
-  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removed);
+  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removing);
   expect(hub.state.firmware.updates.get(FRONT)?.row.state).toBe(DeviceUpdateState.Cancelled);
 });
 
@@ -94,7 +94,7 @@ test("removal preserves a sensor's history for the viewer and keeps it hidden fr
   expect(historyFor(anna, ANNA_LAPTOP)).toHaveLength(1);
   expect(historyFor(ben, BEN_LAPTOP)).toEqual([]);
   hub.command({ kind: "deviceRemove", name: "front" });
-  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removed);
+  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removing);
   expect(historyFor(ben, BEN_LAPTOP)).toEqual([]);
   expect(historyFor(anna, ANNA_LAPTOP)).toHaveLength(1);
 });
@@ -109,7 +109,7 @@ test.each([1, 2] as const)("version %d announces removal without a forget event"
   expect(replyTo(subscribed.effects, conn).ok).toBe(true);
 
   const removed = hub.command({ kind: "deviceRemove", name: "front" });
-  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removed);
+  expect(hub.device(FRONT)?.state).toBe(DeviceState.Removing);
   expect(
     eventsOn(removed, conn)
       .filter((event) => event.ev === "device" || event.ev === "forget")

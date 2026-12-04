@@ -13,6 +13,7 @@ import type { Handled, Handler } from "../model/handler.ts";
 import type { DeviceId, LinkId } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
 import { DeviceState } from "../model/rows.ts";
+import { deviceById } from "../registry/view.ts";
 import { sortFrame } from "./sort.ts";
 import {
   CLOSED_LINKS_KEPT,
@@ -91,7 +92,9 @@ export const handleLinks: Handler<"links"> = (slice, message, ctx): Out => {
         out: [],
       });
     case "deviceRemoved":
-      return ok({ slice: withoutDevice(slice, message.device), out: [] });
+      return deviceById(ctx.view, message.device)?.state === DeviceState.Removing
+        ? unchanged(slice)
+        : ok({ slice: withoutDevice(slice, message.device), out: [] });
     case "linkOpened": {
       const open = new Map(slice.open);
       open.set(message.link, {

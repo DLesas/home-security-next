@@ -146,6 +146,23 @@ describe("from a phone", () => {
     expect(hub.device(HALL)?.state).toBe(DeviceState.Removed);
   });
 
+  test("pair.prepare on the same chip ends pending removal and deletes the old key row", () => {
+    const disk = new Disk();
+    const hub = new PhoneHub(disk).boot();
+    const conn = hub.connect(ANNA_PHONE);
+    const removing = hub.request(conn, ANNA_PHONE, {
+      op: "device.remove",
+      body: { device: HALL },
+    });
+    expect(okBody(replyTo(removing.effects, conn))).toMatchObject({ id: HALL, state: "removed" });
+    expect(hub.device(HALL)?.state).toBe(DeviceState.Removing);
+    expect(disk.rows.keys.has(HALL)).toBe(true);
+    const { body } = prepare(hub);
+    expect(body.device).not.toBe(HALL);
+    expect(hub.device(HALL)?.state).toBe(DeviceState.Removed);
+    expect(disk.rows.keys.has(HALL)).toBe(false);
+  });
+
   test("one left behind by a forced move keeps its row; its old state is dropped first", () => {
     const hub = new PhoneHub(resetDisk(DeviceState.LeftBehind)).boot();
     const { body, asked } = prepare(hub);

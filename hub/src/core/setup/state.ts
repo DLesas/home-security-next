@@ -50,6 +50,8 @@ export interface UsbBoard {
   /** The board's latest Identity; undefined until one arrives, and again after an Erase. */
   readonly identity: Identity | undefined;
   readonly exchange: Exchange | undefined;
+  /** A person removed this gateway while this USB attachment was open. */
+  readonly suppressAutoAdd?: true;
 }
 
 /**
@@ -80,6 +82,8 @@ export interface PhonePairing {
 export interface SetupSlice {
   readonly timers: readonly TimerOf<"setup">[];
   readonly boards: ReadonlyMap<LinkId, UsbBoard>;
+  /** Removed gateways whose first attachment after boot may be the one left plugged in. */
+  readonly removedGatewayChips: ReadonlySet<string>;
   /**
    * The key of each device still provisioning in this run, so that a retry sends the same
    * address and key (section 9). SPEC-QUESTION: section 2 says keys never enter the state,
@@ -98,6 +102,7 @@ export interface SetupSlice {
 export const EMPTY_SETUP_SLICE: SetupSlice = {
   timers: [],
   boards: new Map(),
+  removedGatewayChips: new Set(),
   retryKeys: new Map(),
   pairings: new Map(),
 };

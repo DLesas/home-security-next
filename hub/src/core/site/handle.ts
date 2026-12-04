@@ -181,7 +181,9 @@ function onBoot(
   bootId: SiteSlice["boot"],
 ): Step {
   const row = snapshot.site ?? defaultSiteRow(ctx.deps.rules);
-  const live = snapshot.devices.filter((d) => d.state !== DeviceState.Removed);
+  const live = snapshot.devices.filter(
+    (d) => d.state !== DeviceState.Removed && d.state !== DeviceState.Removing,
+  );
   const configs = new Map(snapshot.sensorConfig.map((config) => [config.deviceId, config]));
   const sensors = new Map<DeviceId, SensorPart>(
     live

@@ -53,6 +53,7 @@ function working(view: HubState, id: number, role: number): boolean {
   return (
     row?.role === role &&
     row.state !== DeviceState.Removed &&
+    row.state !== DeviceState.Removing &&
     row.state !== DeviceState.Provisioning
   );
 }
@@ -121,7 +122,12 @@ export function m1aRequest(
     case "device.rename":
     case "device.remove": {
       const row = deviceById(view, deviceId(op.body.device));
-      if (row === undefined || row.role === 0 || row.state === DeviceState.Removed)
+      if (
+        row === undefined ||
+        row.role === 0 ||
+        row.state === DeviceState.Removed ||
+        row.state === DeviceState.Removing
+      )
         return refused(deviceNotFound(op.body.device));
       if (op.op === "device.rename")
         return request({

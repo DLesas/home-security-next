@@ -19,6 +19,7 @@ import type {
   NotificationObject,
 } from "@hsn/protocol/app";
 import type { AuditRecord } from "./audit.ts";
+import type { KeyUsed } from "./cipher.ts";
 import type { ControlCommand, ControlReply } from "./control.ts";
 import type { RejectReason } from "./errors.ts";
 import type { HubEvent } from "./events.ts";
@@ -241,7 +242,24 @@ export type DomainMessage =
     }
   /** A board answered Provision (§10): accepted, refused or not valid. */
   | { readonly kind: "provisionAnswered"; readonly device: DeviceId; readonly result: number }
-  /** A device was removed: its key deleted, its history kept. */
+  /** The registry retired the name and started delivery of Removed. */
+  | { readonly kind: "deviceRemoving"; readonly device: DeviceId }
+  /** A packet accepted solely to deliver Removed, with no operational side effects. */
+  | {
+      readonly kind: "removingPacket";
+      readonly device: DeviceId;
+      readonly counter: number;
+      readonly message: Message;
+      readonly arrival: Arrival;
+      readonly keyUsed: KeyUsed | undefined;
+    }
+  /** Removed was transmitted, or handed to a link with the given send reference. */
+  | {
+      readonly kind: "removalSent";
+      readonly device: DeviceId;
+      readonly delivery?: { readonly link: LinkId; readonly ref: SendRef };
+    }
+  /** A device left the alarm. Its key stays only while the registry holds it as Removing. */
   | { readonly kind: "deviceRemoved"; readonly device: DeviceId }
   /** A forced site move left this sensor behind: the registry sets it to state 5 (D115). */
   | {

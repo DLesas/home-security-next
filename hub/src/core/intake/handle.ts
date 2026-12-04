@@ -408,6 +408,39 @@ function onAccepted(
   );
 }
 
+/** Accepts only replay bookkeeping and delivery of Removed for a device retired from the alarm. */
+function onRemoving(
+  slice: IntakeSlice,
+  verdict: Extract<Verdict, { kind: "accepted" | "oldKey" }>,
+  arrival: Arrival,
+  ctx: Context,
+): Step {
+  const known = slice.devices.get(verdict.device);
+  if (known === undefined) return ok({ slice, out: [] });
+  const { device, counter, message } = verdict;
+  const updated: KnownDevice = {
+    ...known,
+    window: verdict.kind === "accepted" && !verdict.switched ? verdict.window : known.window,
+    heardAt: ctx.now.mono,
+    heardMs: ctx.now.wall,
+    heardTrusted: ctx.now.wallTrusted,
+  };
+  const next = { ...slice, devices: new Map(slice.devices).set(device, updated) };
+  const keyUsed =
+    verdict.kind === "oldKey"
+      ? verdict.keyUsed
+      : verdict.switched || slice.switched.has(device)
+        ? "next"
+        : undefined;
+  return ok({
+    slice: next,
+    out: [
+      ...stateWrite({ ...ctx.view, intake: next }, device, "now"),
+      { kind: "removingPacket", device, counter, message, arrival, keyUsed },
+    ],
+  });
+}
+
 /** The device switched to its new key in this run: its key change is over (D141). */
 function switchedSlice(slice: IntakeSlice, device: DeviceId): IntakeSlice {
   const rekey = new Map(slice.rekey);
@@ -545,7 +578,10 @@ function onPacket(slice: IntakeSlice, bytes: Uint8Array, arrival: Arrival, ctx: 
           const device =
             verdict.address === undefined ? undefined : slice.byAddress.get(verdict.address);
           const copier = device === undefined ? undefined : slice.devices.get(device);
-          const duplicate = verdict.reason === "duplicate" && copier !== undefined;
+          const duplicate =
+            verdict.reason === "duplicate" &&
+            copier !== undefined &&
+            !ctx.view.registry.removals.has(copier.device);
           const copy: CopyHeard | undefined =
             duplicate && arrival.path === "lora"
               ? {
@@ -572,9 +608,12 @@ function onPacket(slice: IntakeSlice, bytes: Uint8Array, arrival: Arrival, ctx: 
         case "authenticInvalid":
           return onAuthenticInvalid(slice, verdict, arrival, bytes, ctx);
         case "accepted":
-          return onAccepted(slice, verdict, arrival, ctx);
         case "oldKey":
-          return onOldKey(slice, verdict, arrival, ctx);
+          if (ctx.view.registry.removals.has(verdict.device))
+            return onRemoving(slice, verdict, arrival, ctx);
+          return verdict.kind === "accepted"
+            ? onAccepted(slice, verdict, arrival, ctx)
+            : onOldKey(slice, verdict, arrival, ctx);
       }
     },
   );
@@ -609,6 +648,7 @@ export const handleIntake: Handler<"intake"> = (slice, message, ctx) => {
         out: [],
       });
     case "deviceRemoved": {
+      if (ctx.view.registry.removals.has(message.device)) return ok({ slice, out: [] });
       const devices = new Map(slice.devices);
       devices.delete(message.device);
       const rekey = new Map(slice.rekey);

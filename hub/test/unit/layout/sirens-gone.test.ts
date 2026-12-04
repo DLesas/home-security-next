@@ -97,7 +97,10 @@ function setState(runner: Runner<"layout">, device: DeviceId, state: DeviceState
   const row = runner.view.registry.devices.get(device);
   expect(row).toBeDefined();
   if (row === undefined) return;
-  const named = state !== DeviceState.ResetByOwner && state !== DeviceState.Removed;
+  const named =
+    state !== DeviceState.ResetByOwner &&
+    state !== DeviceState.Removed &&
+    state !== DeviceState.Removing;
   const devices = new Map(runner.view.registry.devices).set(device, {
     ...row,
     state,
@@ -254,17 +257,23 @@ describe("who asked: the app's own asking", () => {
     record,
   });
 
-  test("removed from the app: the client in the record, its request the cause; deviceRemoved adds none", () => {
-    const runner = layout([[DOWNSTAIRS, [HALL]]]);
-    setState(runner, HALL, DeviceState.Removed);
-    const out = runner.run(remove(HALL, "Anna (client 11)", rec(5)));
-    expect(gone(out)).toEqual([
-      { durability: "now", siren: HALL, client: 11, cause: rec(5), groups: [DOWNSTAIRS] },
-    ]);
-    // The removal turns the group to every siren, as it always did.
-    expect(runner.slice.groups.get(DOWNSTAIRS)).toMatchObject({ allSirens: true, sirens: [] });
-    expect(gone(runner.run({ kind: "deviceRemoved", device: HALL }))).toEqual([]);
-  });
+  test.each([
+    ["removing", DeviceState.Removing],
+    ["removed", DeviceState.Removed],
+  ] as const)(
+    "app removal while %s keeps the asking client and request as the cause, once",
+    (_, state) => {
+      const runner = layout([[DOWNSTAIRS, [HALL]]]);
+      setState(runner, HALL, state);
+      const out = runner.run(remove(HALL, "Anna (client 11)", rec(5)));
+      expect(gone(out)).toEqual([
+        { durability: "now", siren: HALL, client: 11, cause: rec(5), groups: [DOWNSTAIRS] },
+      ]);
+      // The removal turns the group to every siren, as it always did.
+      expect(runner.slice.groups.get(DOWNSTAIRS)).toMatchObject({ allSirens: true, sirens: [] });
+      expect(gone(runner.run({ kind: "deviceRemoved", device: HALL }))).toEqual([]);
+    },
+  );
 
   test("removed by hsn: nobody's client, so nobody is left out", () => {
     const runner = layout([[DOWNSTAIRS, [HALL]]]);

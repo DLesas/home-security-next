@@ -184,6 +184,8 @@ export interface DurableSnapshot {
    * reading taken is that a gateway's `window` holds it, its row written now with the hello.
    */
   readonly deviceState: readonly DeviceStateRow[];
+  /** Last successful radio delivery of Removed for pending removals, in wall milliseconds. */
+  readonly removalSentMs?: ReadonlyMap<DeviceId, number>;
   /** The last 7 days, for D107's n. */
   readonly lossDaily: readonly LossDailyRow[];
   /**

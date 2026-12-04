@@ -5,8 +5,9 @@
  * the hub's signing key with its identity (§9), which pairing and mDNS need. Keys are never here:
  * they stay in the shell's `KeyStore` (section 2).
  */
-import type { DeviceId } from "../model/ids.ts";
+import type { DeviceId, LinkId, SendRef } from "../model/ids.ts";
 import type { DeviceRow } from "../model/rows.ts";
+import type { Mono } from "../model/time.ts";
 import type { TimerOf } from "../model/timers.ts";
 
 /** The hub's firmware-signing public key and its identity (§9), as the snapshot gives them. */
@@ -17,7 +18,17 @@ export interface HubSigningIdentity {
   readonly identity: Uint8Array;
 }
 
+/** Delivery evidence since the start of this removal. */
+export interface PendingRemoval {
+  readonly startedAt: Mono;
+  readonly heardAt: Mono;
+  readonly sentAt: Mono | undefined;
+  readonly links: ReadonlyMap<LinkId, { readonly ref: SendRef; readonly at: Mono }>;
+  readonly intervalMs: number;
+}
+
 export interface RegistrySlice {
+  readonly removals: ReadonlyMap<DeviceId, PendingRemoval>;
   readonly timers: readonly TimerOf<"registry">[];
   /** Every row of `devices`, the hub's own row 0 included, by id. */
   readonly devices: ReadonlyMap<DeviceId, DeviceRow>;
@@ -33,6 +44,7 @@ export interface RegistrySlice {
 /** The slice before the boot event. */
 export const EMPTY_REGISTRY_SLICE: RegistrySlice = {
   timers: [],
+  removals: new Map(),
   devices: new Map(),
   highestId: 0,
   hub: undefined,
