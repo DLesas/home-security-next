@@ -5,12 +5,13 @@ Written 2026-11-27, before the parts arrived. It does two things:
 1. It adapts the bench checklist in [M1b-platform-layer.md](M1b-platform-layer.md) to the parts that were ordered, which are fewer than [dev-board-choice.md](dev-board-choice.md) lists.
 2. It records a check of the radio driver against Semtech's SX1261/2 datasheet, which that report asks for before the first run (its ‡ 1).
 
-The wiring and the radio have not been tried on a board. One board with nothing wired was flashed and added to the hub on 2026-12-01: see "First board on the Mac, nothing wired". "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
+One board with nothing wired was flashed and added to the hub on 2026-12-01, its radio was wired on 2026-12-02, and a second board ran as the sensor over the radio on 2026-12-04: see the dated sections under "Steps". The siren's wiring and the door contact have not been tried. "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
 
 ## Short answer
 
 - **The radio's command codes are right.** All 31 codes the driver uses, the order and size of their arguments, and every constant marked "from memory" match datasheet Rev 2.2. Nothing has to change before the first run.
 - **The datasheet raises three points the driver does not cover.** One is a small fault worth fixing (a missed interrupt can leave the gateway deaf until its next transmit). Two are timing and power facts to measure on the bench. See "Datasheet check".
+- **Gateway and sensor work over the radio (2026-12-04).** Door reports, the countdown, the alarm decision, disarming, tamper, a site move and the sensor's own alarm with the hub or gateway lost all passed on two boards, with the door driven by a bench option in place of a contact. Three faults and four points for a decision came out of it; none is fixed.
 - **Door to siren can be tested with the parts bought.** Pairing from a phone cannot: the pairing code is shown on the e-paper display, which was not ordered. Boards are added over USB with `hsn usb add`.
 
 ## The parts on the bench
@@ -229,6 +230,67 @@ This change was made on a wrong reading and is not needed for the rules. A gatew
 **Fault 5 fixed and tried.** Branch `hub-usb-plug-detect` (commit `6b932c1`): on macOS the hub reads the names in `/dev` every 2 seconds and lists the ports again when the `cu.` names change; Linux and Windows are unchanged. With that hub running, the gateway's cable was pulled and plugged into another socket of the Mac. The port came back as `/dev/cu.usbmodem101`, the hub sent `Identify` to it with no restart, and the session was proven 0.3 seconds later.
 
 With the console cable out and the board on the other socket, the noise on 868.1 MHz read -101 dBm (highest -96), 5 dB lower than during the survey.
+
+### Gateway and sensor over the radio (2026-12-04)
+
+A second board (chip `e83dc1f5bc98`) was wired with its radio and antenna only: no door contact, no cover jumper, no piezo, no console cable. Both boards sat side by side on the Mac, each on one cable in USB-OTG1. The sensor was flashed with 0.1.0 built from `main` at `443baaf` and added with `hsn usb add /dev/cu.usbmodem2101 --name door1 --role sensor`. The gateway stayed on 0.1.3. No siren was wired, so "alarm" below means the hub's alarm decision and its notification, with nothing sounding.
+
+**First packet (step 4).**
+
+| Check | Seen |
+| --- | --- |
+| Started over the radio | 0.6 s after `usb add`: `gateway1` forwarded it and the hub replied 87 ms later |
+| The reply is heard | The next heartbeat carried the settings version the reply gave |
+| Signal, boards side by side | -9 to -16 dBm, SNR 11 to 13 dB at DR5; -15 dBm, 11 dB at DR3. One metre apart was not tried |
+| Reply time | The hub's transmit record follows a door or cover report by 84 to 92 ms at DR5 (37 replies) and by about 262 ms at DR3. A heartbeat reply goes out 1.08 s after the heartbeat |
+
+**The door without a contact.** Nothing was wired to GPIO2 or GPIO7, so the door and cover were driven from the firmware. A bench option, `CONFIG_HSN_BENCH_DOOR_CYCLE` (set by `sdkconfig.doorcycle`, built in `build/doorcycle`), holds both pins closed with the chip's own pull-down and switches the pulls on a timer: the door reads open from 75 s to 120 s of every 120 s since start-up, and the cover reads open for 15 s every 480 s. The pin interrupt, the settling time and the reports are the real ones; only the reed contact and the lever switch are not exercised. The option is off by default and must never be set on a board with a contact fitted.
+
+Two other ways were tried first and dropped. Switching the pulls from the Mac through the board's debug port (OpenOCD on USB-OTG1) changes the pin, but halting the chip restarts or stops the firmware. And a board restarted with GPIO2 connected to nothing sent a stream of door reports: 130 in 24 s, then about 100 in 21 s, each answered. The airtime rules of protocol.md ("Airtime budgets") then applied as written: the sensor later logged `heartbeat skipped x20` and `past airtime limit`. So a floating door input is covered by the design, but only after the hour's 36 s of airtime are spent.
+
+**Door to alarm (step 5, without the siren).**
+
+| Case | Seen |
+| --- | --- |
+| Arm with the door open | Refused, exit 3: `a door is open; arm with --continue to arm it when it closes` |
+| `arm --all --continue` | `waitsForDoorToClose`, then armed by the door's closing report |
+| Door opens while armed | `countdown_started` and a reply with 30 s left; the sensor's next heartbeat has `buzzing`; the alarm 30.000 s after the opening |
+| Disarm 6 s into the countdown | Countdown cancelled, the disarmed notice sent twice 2.0 s apart. The sensor was buzzing 4 s into the countdown and not at its next heartbeat 13 s after the notice |
+| Hub restarted 9 s into the countdown | Down 4 s. The next reply gave the time left and the alarm came 30.004 s after the opening |
+| Late door report | A report that arrived with an age of 11 s started the countdown with 19 s left (D106) |
+| Cover opens, disarmed and armed | `tamper_opened` with its notification, critical while armed; `tamper_closed` 15 s later. A repeat inside 10 minutes raises no second notification, as designed |
+| Soak, 28 minutes | 14 cycles one after another: 7 ran to the alarm, each 30.002 to 30.005 s after the opening, and 7 were disarmed at 10 s and stayed cancelled. All 47 packets from the sensor arrived (counters 65 to 111, none missing, no retry) |
+
+**Things going wrong.**
+
+| Case | Seen |
+| --- | --- |
+| Hub stopped while armed, door opens | The sensor got no reply, buzzed, and logged `local alarm` 30.0 s after the opening. Its first report after the hub returned had `localAlarmSounded`; the hub raised `local_alarm_reported` and counted the two door changes it missed |
+| Gateway held in reset for 100 s while armed | `gateway_offline` 60.0 s after its last packet. The sensor sounded its own alarm as above. The gateway's session was proven 8 ms after its Hello when it returned |
+| Sensor stopped while armed | `sensor_silent`, critical, 105.0 s after its last packet (5 heartbeats of 15 s plus 30 s). On restart its Started was answered with `armed` |
+| `hsn site set channel=` with a sensor paired | Refused: `channel and rate change over the air now: hsn site change` |
+
+**Settings and moves.**
+
+| Case | Seen |
+| --- | --- |
+| `sensor set door1 heartbeat=1` | Delivered in the next heartbeat reply; heartbeats then came every 15.0 s |
+| `site change channel=868.5 rate=DR3` | Announced in a heartbeat reply, confirmed by the sensor, gateway switched, and the sensor's next door report arrived on the new settings at its 2.4 s retry, as protocol.md says. 32 s in all. An alarm cycle at DR3 then passed |
+| Back to 868.1 MHz, DR5 | 3 minutes 14 seconds, because the sensor was skipping heartbeats for airtime and only door reports carried the announcement |
+| `device remove door1`, then `usb add` again | Its packets were rejected as `unknownAddress`. Paired again as device 4 with a new address; Started over the radio 0.6 s after the command |
+
+**Fault 6: the gateway's USB link drops for a moment several times an hour.** The gateway logged `connection failed 0` (`link_down`, USB) at 14:38, 16:09, 16:22, 17:07, 17:36 and 17:53 UTC with the cable untouched. `UsbLink::poll` reports the link down on a single reading of `usb_serial_jtag_is_connected()` as false. The gateway then ends its session, drops the transmit requests it holds, and says Hello again; the hub welcomes it within about a second. At 16:22 a reply in flight was lost (the hub's record shows no result), and the sensor's door report was answered at its 2 s retry instead. At 17:07 one heard packet was not forwarded (`not connected 0`). Not fixed.
+
+**Fault 7: a sensor armed by its door closing is told so late.** With `arm --continue`, the reply to the closing report that arms the sensor still carries the old settings version with `armed` false (16:27:28, 16:35:28). The sensor learns it is armed at its next heartbeat reply: 5 s later with a 15 s heartbeat, up to 3 minutes with the default. Until then it would not sound its own alarm if the hub were lost. Not fixed.
+
+**Fault 8: a sensor is called silent seconds after its gateway returns.** While a sensor's only gateway is offline its silence is held back and looked at again one heartbeat interval later (`onSilence` in `hub/src/core/sensors/handle.ts`). At the first look after the gateway is back, the sensor is declared silent at once: here 12 s after the gateway's return and 18 s before the sensor's next packet, as a critical notification because it was armed. Not fixed.
+
+**Points for a decision.**
+
+- **A door opened and closed while armed, with every report lost, raises nothing.** The hub was stopped across an opening and a closing. The next report showed one door change missed; the hub recorded `door_changes_missed` and sent no notification (`notify/table.ts` has no row for it). The sensor did not sound its own alarm either, because it had not yet been told it was armed. hub-design.md's "A heartbeat never starts a countdown" says M2 adds a critical notice while armed; m2-design.md lists only `door_state_unexpected`.
+- **A removed sensor can still think it is armed.** `device remove` deletes the key at once. A sensor last told `armed` never hears the disarm or the removal, so it buzzes and sounds its own alarm at each opening until it is reset. The command gives no warning of this.
+- **`hsn status` does not show a silent sensor.** After `sensor_silent` the table still said `armed closed`.
+- **Skipped heartbeats delay everything the hub sends.** With 15 s heartbeats at DR3 the sensor went under a fifth of its airtime and sent no heartbeat for the next 21 minutes, until it was paired again; skipping is as designed. In that time arming, settings and a site move reached it only in replies to door and cover reports.
 
 ## What these parts cannot test
 
