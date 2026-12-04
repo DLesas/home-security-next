@@ -1,5 +1,5 @@
 // What the hub sends a sensor (protocol sections 4, 6, 7): replies, the disarmed notice, update
-// offers and Key changes, each accepted only when bound to one of the sensor's own recent
+// offers, Key changes and Removed, each accepted only when bound to one of the sensor's own recent
 // counters, newest first, up to 16, on the radio or on the network link of an update.
 // A reply always carries the full settings; they are stored only when a stored field changes,
 // and the armed state and settings version are kept in retained memory only.
@@ -45,6 +45,17 @@ void SensorRole::on_packet(protocol::ByteView packet, device::UpdatePath path,
     on_offer(offer, kind, path, now);
   } else if (type == protocol::message_type::key_change) {
     on_key_change(opened.value().packet.body, now);
+  } else if (type == protocol::message_type::removed) {
+    protocol::Removed removed;
+    if (protocol::decode_body(opened.value().packet.body, removed) != protocol::Error::none) {
+      services_.log.add(now, device::LogLevel::warning, sensor_log::hub_message_ignored,
+                        "removed not decoded");
+      return;
+    }
+    services_.log.add(now, device::LogLevel::warning, sensor_log::removed_by_hub, "removed by hub");
+    // Like USB Erase, stop this session even if flash reports an error.
+    restart_ = true;
+    erase_and_restart(now);
   } else {
     // A type the sensor does not act on is dropped and logged (§5).
     services_.log.add(now, device::LogLevel::warning, sensor_log::hub_message_ignored,

@@ -62,6 +62,8 @@ constexpr std::uint16_t invalid_setting = siren_first + 0x18;
 constexpr std::uint16_t lora_dropped = siren_first + 0x19;
 /** An "install now" came while the output sounded: it waits for the output to stop. Info. */
 constexpr std::uint16_t install_waits = siren_first + 0x1A;
+/** The hub removed this siren. */
+constexpr std::uint16_t removed_by_hub = siren_first + 0x1B;
 }  // namespace siren_log
 
 }  // namespace hsn::roles::siren

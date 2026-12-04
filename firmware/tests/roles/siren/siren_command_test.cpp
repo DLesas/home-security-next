@@ -277,6 +277,64 @@ TEST_CASE("SR3: a forged packet and a replayed older command change nothing") {
   CHECK(site.flash_writes(StoreKey::command_counter) == 3);
 }
 
+TEST_CASE("Removed follows the siren settings counter rule and stops the sounding siren") {
+  SirenSite site;
+  site.command_at(seconds(10), action::sound_alarm, 60);
+  site.run_until(seconds(12));
+  REQUIRE(site.sounding());
+  const auto counter = command_counter(site);
+  auto& storage = site.siren.board().storage;
+  const auto role_record = storage.records.at(StoreKey::role);
+  const auto address = site.siren.services()->channel.address();
+  const auto& cipher = site.siren.board().cipher;
+  const auto send = [&](std::uint32_t value, bool with_body = false, bool wrong_direction = false) {
+    site.siren.wire(LinkKind::network)
+        .send_to_device(removed_packet(cipher, address, value, protocol::Binding::none(), with_body,
+                                       wrong_direction));
+  };
+  const auto answers = site.reports(reason::command_answer).size();
+  send(counter - 1);
+  send(counter);
+  send(counter + 1, true);
+  send(counter + 1, false, true);
+  site.run_until(seconds(13));
+  REQUIRE(site.sounding());
+  REQUIRE(storage.has(StoreKey::pairing));
+  CHECK(site.reports(reason::command_answer).size() == answers);
+  CHECK(site.flash_writes(StoreKey::command_counter) == 2);
+
+  const auto removal_at = site.sim.now();
+  SUBCASE("LoRa") {
+    const auto packet = removed_packet(cipher, address, counter + 1, protocol::Binding::none());
+    site.sim.medium().transmit(site.hub.station(), {device::kReplyFrequencyHz, 5}, 14, packet);
+  }
+  SUBCASE("Wi-Fi") {
+    send(counter + 1);
+  }
+  site.run_until(seconds(120));
+  INFO(site.dump());
+  REQUIRE(storage.records.size() == 1);
+  CHECK(storage.records.at(StoreKey::role) == role_record);
+  CHECK_FALSE(site.sounding());
+  REQUIRE(site.outputs().size() == 2);
+  CHECK(site.outputs().back().first < at(seconds(14)));
+  const auto stopped = site.siren.records()
+                           .kind(RecordKind::output)
+                           .kind(RecordKind::restart)
+                           .between(removal_at, site.sim.now())
+                           .records();
+  REQUIRE(stopped.size() == 2);
+  CHECK(stopped[0].kind == RecordKind::output);
+  CHECK_FALSE(stopped[0].flag);
+  CHECK(stopped[1].kind == RecordKind::restart);
+  CHECK(site.siren.records()
+            .kind(RecordKind::transmission)
+            .between(removal_at, site.sim.now())
+            .empty());
+  CHECK(
+      site.siren.records().kind(RecordKind::link_sent).between(removal_at, site.sim.now()).empty());
+}
+
 TEST_CASE("§3: an action the siren does not know does nothing and is still answered") {
   SirenSite site;
   site.command_at(seconds(10), 9, 30);

@@ -38,6 +38,9 @@ void SirenRole::handle(const device::Event& event) {
     case device::EventKind::timer:
       break;
   }
+  if (restart_) {
+    return;
+  }
   if (services_.radio_port.next_deadline() <= now) {
     on_port(services_.radio_port.on_timer(now), now);
   }
@@ -108,6 +111,10 @@ void SirenRole::run_timers(device::Instant now) {
 
 device::Wake SirenRole::next_wake() const {
   device::Wake wake;
+  if (restart_) {
+    wake.restart = true;
+    return wake;
+  }
   wake.at = device::earliest(state_.timers.earliest(), services_.radio_port.next_deadline());
   // Mains-powered and always listening: never deeper than awake (design section 7).
   wake.deepest = device::SleepDepth::awake;

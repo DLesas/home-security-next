@@ -2,6 +2,7 @@
 // FW8, FW9, D81, D97, D101): hello, welcome, settings and Started; refused welcomes and packets
 // of other sessions; reconnecting on the back-off schedule; USB or Wi-Fi.
 
+#include "device_support.hpp"
 #include "gateway_bench.hpp"
 #include "hsn/protocol/setup.hpp"
 
@@ -239,6 +240,55 @@ TEST_CASE("§4 a welcome replayed from an earlier connection is refused") {
   sim.run_until(at(seconds(8)));
   CHECK(transmitted(gateway).size() == 1);
   CHECK(hub.results().size() == 1);
+}
+
+TEST_CASE("Removed ends an authenticated gateway connection and erases the pairing") {
+  host::Simulation sim;
+  host::DeviceSpec spec;
+  spec.name = "gateway";
+  spec.role = gateway_role();
+  host::SimDevice& gateway = sim.add_device(spec);
+  const auto pairing = gateway_pairing();
+  host::provision(gateway.board(), pairing);
+  LinkHub hub(sim, gateway, pairing);
+  device::LinkKind path = device::LinkKind::network;
+  SUBCASE("Wi-Fi") {}
+  SUBCASE("USB") {
+    path = device::LinkKind::usb;
+  }
+  hub.attach(path);
+  sim.run_until(at(seconds(2)));
+  auto& connection = gateway_of(gateway).state().connection;
+  REQUIRE(connection.phase == ConnectionPhase::connected);
+  REQUIRE(connection.link == path);
+  const auto before = connection.session.last_accepted;
+  auto& storage = gateway.board().storage;
+  const auto role_record = storage.records.at(device::StoreKey::role);
+  const auto& board_link =
+      path == device::LinkKind::usb ? gateway.board().usb : gateway.board().network;
+  const auto disconnects = board_link.disconnects;
+  const auto send = [&](std::uint32_t counter, const protocol::Binding& binding,
+                        bool with_body = false, bool wrong_direction = false) {
+    hub.send_raw(removed_packet(gateway.board().cipher, pairing.address, counter, binding,
+                                with_body, wrong_direction));
+  };
+  sim.schedule(at(seconds(2)), [&] {
+    send(before, hub.session_binding());
+    send(before + 1, protocol::Binding::none());
+    send(before + 1, hub.session_binding(), true);
+    send(before + 1, hub.session_binding(), false, true);
+  });
+  sim.run_until(at(seconds(3)));
+  REQUIRE(storage.has(device::StoreKey::pairing));
+  CHECK(connection.session.last_accepted == before);
+
+  sim.schedule(at(seconds(3)), [&] { send(before + 1, hub.session_binding()); });
+  sim.run_until(at(seconds(40)));
+  REQUIRE(storage.records.size() == 1);
+  CHECK(storage.records.at(device::StoreKey::role) == role_record);
+  CHECK(gateway.records().kind(RecordKind::restart).count() == 1);
+  CHECK(board_link.disconnects == disconnects + 1);
+  CHECK(gateway.records().kind(RecordKind::link_sent).between(at(seconds(3)), sim.now()).empty());
 }
 
 TEST_CASE("FW7 a lost link is retried after 1, 2, 4, 8, 15, then every 30 s (§7)") {

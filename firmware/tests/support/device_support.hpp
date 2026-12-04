@@ -133,6 +133,32 @@ Bytes hub_packet_plaintext(const Bytes& plaintext, std::uint32_t counter,
                            const protocol::Binding& binding, std::uint32_t address = kAddress,
                            protocol::PacketLimit limit = protocol::PacketLimit::radio);
 
+inline protocol::ByteView view_of(const Bytes& bytes) {
+  return protocol::ByteView(bytes.data(), bytes.size());
+}
+
+/** Builds a Removed packet, including forms the normal codec would refuse to seal. */
+inline Bytes removed_packet(const protocol::PacketCipher& cipher, std::uint32_t address,
+                            std::uint32_t counter, const protocol::Binding& binding,
+                            bool with_body = false, bool wrong_direction = false) {
+  const Bytes plain = with_body ? Bytes{0x85, 0} : Bytes{0x85};
+  Bytes packet(protocol::kPacketOverhead + plain.size());
+  protocol::PacketHeader header{protocol::Direction::from_hub, address, counter};
+  REQUIRE(protocol::seal_packet(cipher, header, binding, view_of(plain),
+                                protocol::PacketLimit::radio,
+                                protocol::MutableByteView(packet.data(), packet.size()))
+              .ok());
+  if (wrong_direction) {
+    packet[0] ^= 0x08;
+    header.direction = protocol::Direction::to_hub;
+    const auto associated = protocol::make_associated_data(view_of(packet), binding);
+    REQUIRE(cipher.seal(protocol::make_nonce(header), associated.view(), view_of(plain),
+                        protocol::MutableByteView(packet.data(), packet.size())
+                            .subspan(protocol::kClearSize)) == protocol::Error::none);
+  }
+  return packet;
+}
+
 /** Seals a packet from the hub to a device. */
 template <typename Message>
 Bytes hub_packet(const Message& message, std::uint32_t counter, const protocol::Binding& binding,
@@ -157,9 +183,5 @@ struct HubOpened {
 /** Opens a device packet as the hub would. */
 HubOpened hub_open(protocol::ByteView packet, const protocol::Binding& binding,
                    protocol::PacketLimit limit = protocol::PacketLimit::link);
-
-inline protocol::ByteView view_of(const Bytes& bytes) {
-  return protocol::ByteView(bytes.data(), bytes.size());
-}
 
 }  // namespace hsn::test

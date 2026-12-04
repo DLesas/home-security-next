@@ -76,6 +76,9 @@ void GatewayRole::handle(const device::Event& event) {
     case device::EventKind::input:
       break;
   }
+  if (restart_) {
+    return;
+  }
   run_timers(now);
   serve_queue(now);
   flush_log(now);
@@ -118,6 +121,10 @@ void GatewayRole::run_timers(device::Instant now) {
 
 device::Wake GatewayRole::next_wake() const {
   device::Wake wake;
+  if (restart_) {
+    wake.restart = true;
+    return wake;
+  }
   wake.at = device::earliest(state_.timers.earliest(), queue_.next_deadline());
   // Mains powered and always listening: never deeper than awake (design section 7).
   wake.deepest = device::SleepDepth::awake;

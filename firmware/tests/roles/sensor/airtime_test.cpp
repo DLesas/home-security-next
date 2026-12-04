@@ -1,11 +1,12 @@
 // Airtime past the legal hour (protocol section 2, "Airtime budgets"; D111, LR5): urgent reports
 // still go once the device has used its whole hour, each after a gap of nine times its airtime
-// since the last transmission, and each is logged; regular traffic (heartbeats, log entries) stays
-// inside four fifths of the hour and resumes when the hour is back inside it. A chattering door
-// can then take at most a tenth of the channel.
+// since the last transmission, and each is logged. Logs stay inside four fifths of the hour;
+// heartbeats use a slower cadence when they cannot fit that allowance. A chattering door can
+// then take at most a tenth of the channel.
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "hsn/device/services/radio_plan.hpp"
@@ -43,16 +44,101 @@ device::Duration hour_before(const std::vector<Record>& sent, Instant until) {
   return total;
 }
 
-/** Every heartbeat and log packet went inside the four fifths of the hour that regular traffic
- * may use: the budget over-counts, so the exact sum is never above it. */
+/** Checks the routine allowance and that any heartbeat past it left at least five minutes. */
 void check_routine_inside(host::SimDevice& door) {
   const auto all = sent(door);
+  std::optional<Instant> last_heartbeat;
   for (const Record& record : all) {
     if (record.label.type != type::heartbeat && record.label.type != type::log_entries) {
       continue;
     }
-    INFO("routine packet at " << record.from);
-    CHECK(hour_before(all, record.from) + (record.until - record.from) <= kRoutineHour);
+    const auto used = hour_before(all, record.from) + (record.until - record.from);
+    if (record.label.type == type::log_entries) {
+      INFO("log packet at " << record.from);
+      CHECK(used <= kRoutineHour);
+    } else if (record.label.type == type::heartbeat) {
+      if (used > kRoutineHour && last_heartbeat.has_value()) {
+        INFO("heartbeat at " << record.from);
+        CHECK(record.from - *last_heartbeat >= seconds(300));
+      }
+      last_heartbeat = record.until;
+    }
+  }
+}
+
+TEST_CASE(
+    "Heartbeat airtime floor keeps the configured cadence or five minutes, whichever is longer") {
+  std::uint8_t units = 1;
+  auto debit = seconds(30);
+  auto gap = seconds(300);
+  SUBCASE("15-second interval, less than a fifth left") {}
+  SUBCASE("10-minute interval, less than a fifth left") {
+    units = 40;
+    gap = seconds(600);
+  }
+  SUBCASE("whole hour used, including the nine-airtime gap") {
+    debit = kLegalHour;
+  }
+  SUBCASE("routine airtime available") {
+    debit = seconds(28);
+    gap = seconds(15);
+  }
+
+  Bench bench;
+  host::SensorConfig settings;
+  settings.heartbeat_interval_units = units;
+  settings.link_check_every = 255;
+  host::SimDevice& door = bench.add("door", settings);
+  door.set_input(Input::external_power, true, at_s(2));
+  bench.run_to(3);
+  bench.sim.run_until(retained_state(door).heartbeat_planned + seconds(2));
+  const auto first = sent(door, type::heartbeat);
+  REQUIRE(first.size() == 1);
+  REQUIRE(door.services() != nullptr);
+  door.services()->airtime.record(device::Band::g1, door.local_now(), debit);
+  if (debit > kRoutineHour) {
+    door.services()->log.add(door.local_now(), device::LogLevel::warning,
+                             roles::sensor::sensor_log::low_battery, "test log entry");
+  }
+
+  const Instant floor = first[0].until + gap;
+  if (debit == kLegalHour) {
+    // A recent transmission ends just before the heartbeat's floor is reached.
+    const auto last_end = floor + milliseconds(-100);
+    bench.sim.schedule(last_end, [&] {
+      door.services()->airtime.record(device::Band::g1, door.local_now(), milliseconds(1));
+    });
+  }
+  bench.sim.run_until(floor + gap + (units == 40 ? seconds(65) : seconds(4)));
+  INFO(door.records().kind(RecordKind::transmission).dump());
+  const auto beats = sent(door, type::heartbeat);
+  REQUIRE(beats.size() == 3);
+  const auto decoded = received<protocol::Heartbeat>(bench, "door");
+  REQUIRE(decoded.size() == beats.size());
+  if (debit == seconds(28)) {
+    for (std::size_t i = 1; i < beats.size(); ++i) {
+      CHECK(beats[i].from - beats[i - 1].from >= seconds(13));
+      CHECK(beats[i].from - beats[i - 1].from <= seconds(17));
+      CHECK_FALSE(decoded[i].flags.reply_wanted);
+    }
+    return;
+  }
+  for (std::size_t i = 1; i < beats.size(); ++i) {
+    CHECK(beats[i].from - beats[i - 1].until >= gap);
+    CHECK(beats[i].from - beats[i - 1].until <=
+          gap + (i == 1 && units == 40 ? seconds(60) : seconds(1)));
+    CHECK(decoded[i].flags.reply_wanted);
+    CHECK(door.records()
+              .kind(RecordKind::reception)
+              .type(type::reply)
+              .between(beats[i].until, beats[i].until + seconds(2))
+              .count() == 1);
+  }
+  CHECK(sent(door, type::log_entries).empty());
+  if (debit == kLegalHour) {
+    const auto airtime = beats[1].until - beats[1].from;
+    CHECK(beats[1].from >= floor + milliseconds(-99) + device::Duration{kGapFactor * airtime.us});
+    CHECK(logged(door, device::log_code::airtime_past_limit));
   }
 }
 
@@ -74,6 +160,8 @@ void past_the_hour(std::uint8_t rate, int changes, double every) {
   // Its last closing may still be waiting for airtime: armed when the hub hears it (D114).
   bench.sim.schedule(at_s(last + 0.5), [&]() { bench.hub.arm(host::OpenDoors::arm_when_closed); });
   door.set_input(Input::door, true, at_s(last + 1));
+  bench.run_to(last + 30);
+  CHECK(logged(door, device::log_code::airtime_past_limit));
   bench.run_to(last + 3 * 3600);
   INFO(bench.hub.dump());
   const auto all = sent(door);
@@ -100,17 +188,17 @@ void past_the_hour(std::uint8_t rate, int changes, double every) {
   REQUIRE(countdown.size() == 1);
   CHECK(countdown[0] > opening.until);
   CHECK(countdown[0] < opening.until + seconds(4));
-  // Every packet past the hour was logged, and the hub had the entry after a later heartbeat.
+  // The reports beyond the hour were logged and eventually reached the hub. Later heartbeats
+  // beyond the hour can add more entries of their own.
   const auto past = bench.hub.log_entries_from("door");
   std::size_t logged_past = 0;
   for (const host::HubLogEntry& entry : past) {
     if (entry.code == device::log_code::airtime_past_limit) {
       ++logged_past;
-      CHECK(entry.made_at < opening.until + seconds(1));
     }
   }
   CHECK(logged_past >= 1);
-  // Heartbeats and log entries stayed inside the regular part of the hour, then resumed.
+  // Logs stayed inside the regular allowance and heartbeats slowed while it was full.
   check_routine_inside(door);
   CHECK(door.records()
             .kind(RecordKind::transmission)
@@ -130,7 +218,8 @@ TEST_CASE(
 }
 
 TEST_CASE("D111, section 2: past the legal hour at DR0, the same, with the 13 s gap") {
-  past_the_hour(0, 40, 20);
+  // Leave room for both D111 gaps if a heartbeat also goes between changes.
+  past_the_hour(0, 40, 36);
 }
 
 TEST_CASE("D111: after waiting for the gap, the sensor sleeps deep again between later retries") {

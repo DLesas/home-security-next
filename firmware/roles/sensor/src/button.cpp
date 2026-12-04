@@ -72,6 +72,12 @@ void SensorRole::begin_going_ahead(device::Instant now) {
 }
 
 void SensorRole::erase_and_restart(device::Instant now) {
+  // A removal can arrive while the buzzer is playing, unlike a completed reset hold.
+  stop_alerts();
+  if (state_.sound != static_cast<std::uint8_t>(device::Sound::off)) {
+    io_.buzzer(device::Sound::off);
+  }
+  state_.sound = static_cast<std::uint8_t>(device::Sound::off);
   if (services_.setup.factory_reset() != device::HalError::none) {
     services_.log.add(now, device::LogLevel::critical, sensor_log::factory_reset_failed,
                       "factory reset failed");
@@ -83,7 +89,6 @@ void SensorRole::erase_and_restart(device::Instant now) {
   }
   // Keys and settings are gone (PR4); the restart comes up unpaired, in setup-only mode.
   state_ = kFreshState;
-  // The buzzer is already off (going ahead plays nothing): no call needed before the restart.
   state_.sound = static_cast<std::uint8_t>(device::Sound::off);
   restart_ = true;
 }

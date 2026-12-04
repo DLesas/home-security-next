@@ -330,6 +330,8 @@ private:
   bool receive_healthy_ = false;
   /** The latest Key change came on the USB probe's session, not the connection's. */
   bool key_change_on_probe_ = false;
+  /** A Removed packet has ended this role's work and requested a restart. */
+  bool restart_ = false;
 };
 
 static_assert(device::is_complete_role<GatewayRole>, "a role must override every Role method");

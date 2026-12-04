@@ -127,6 +127,10 @@ std::uint8_t SensorRole::state_id() const {
 }
 
 device::Duration SensorRole::longest_awake() const {
+  if (restart_) {
+    // The erase cleared the awake bookkeeping. Do not write a fault as the device restarts.
+    return device::Duration{};
+  }
   // Time on external power, and time since the latest input, do not count (design §6): on USB
   // the sensor never sleeps deep (§10), and each new event may start a new retry run and alarm.
   const device::Duration exempt = state_.awake_bound_from > state_.awake_since
