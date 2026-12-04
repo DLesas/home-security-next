@@ -5,6 +5,7 @@
 
 #include <limits>
 
+#include "device_support.hpp"
 #include "sensor_bench.hpp"
 #include "test_transmitter.hpp"
 
@@ -450,6 +451,119 @@ TEST_CASE(
   CHECK(sound_times(door, Sound::off).back() == notices[0].at);
   CHECK_FALSE(retained_state(door).armed);
   CHECK(retained_state(door).waiting == 0);
+}
+
+/** Sends the hub's Removed at DR5 in the answer window of the named packet. */
+void remove_sensor(Bench& bench, host::SimDevice& door, Instant at, std::uint32_t answered,
+                   bool with_body = false, bool wrong_direction = false) {
+  const auto packet =
+      removed_packet(door.board().cipher, sensor_address(door), 900,
+                     protocol::Binding::sensor_packet(answered), with_body, wrong_direction);
+  bench.sim.schedule(at, [&bench, packet]() {
+    bench.sim.medium().transmit(bench.hub.station(), {device::kReplyFrequencyHz, 5}, 14, packet);
+  });
+}
+
+TEST_CASE("Removed erases a sensor and stops it sending or sounding") {
+  Bench bench;
+  host::SensorConfig settings;
+  settings.heartbeat_interval_units = 1;
+  settings.countdown_seconds = 5;
+  host::SimDevice& door = bench.add("door", settings);
+  bench.hub.arm();
+  Instant removal_at;
+  std::uint32_t answered = 0;
+  SUBCASE("answer to a heartbeat") {
+    bench.run_to(3);
+    bench.sim.run_until(retained_state(door).heartbeat_planned + milliseconds(200));
+    const auto beats = sent(door, type::heartbeat);
+    REQUIRE(beats.size() == 1);
+    removal_at = beats[0].until + seconds(1);
+    // Run this case up to the transmit, before its answer window begins.
+    answered = beats[0].label.counter;
+  }
+  SUBCASE("answer to a heartbeat after a long time on USB power") {
+    door.set_input(Input::external_power, true, at_s(1));
+    bench.run_to(1300);
+    const Instant due = retained_state(door).heartbeat_planned;
+    bench.sim.run_until(due + milliseconds(200));
+    const auto beats = sent(door, type::heartbeat);
+    REQUIRE_FALSE(beats.empty());
+    REQUIRE(beats.back().from >= due);
+    removal_at = beats.back().until + seconds(1);
+    answered = beats.back().label.counter;
+  }
+  SUBCASE("answer to a door report while buzzing") {
+    door.set_input(Input::door, true, at_s(23));
+    bench.run_to(24);
+    REQUIRE(sounds(door).back() == Sound::countdown);
+    const auto reports = sent(door, type::door_changed);
+    REQUIRE(reports.size() == 1);
+    removal_at = at_s(24.2);
+    answered = reports[0].label.counter;
+  }
+  SUBCASE("answer to a retry while the local alarm sounds") {
+    bench.run_to(20);
+    REQUIRE(retained_state(door).armed);
+    bench.sim.medium().set_path_loss_one_way(door.station(), bench.hub.station(), kInfinite);
+    door.set_input(Input::door, true, at_s(30));
+    bench.run_to(35.2);
+    REQUIRE(sounds(door).back() == Sound::alarm);
+    for (int step = 0; step < 70; ++step) {
+      const auto reports = sent(door, type::door_changed);
+      if (!reports.empty() && reports.back().from >= at_s(35.2)) {
+        removal_at = reports.back().until + milliseconds(200);
+        answered = reports.back().label.counter;
+        break;
+      }
+      bench.sim.run_for(milliseconds(100));
+    }
+  }
+  REQUIRE(answered != 0);
+  REQUIRE(removal_at >= bench.sim.now());
+  const auto role_record = door.board().storage.records.at(device::StoreKey::role);
+  remove_sensor(bench, door, removal_at, answered);
+  bench.sim.run_until(removal_at + seconds(45));
+  INFO(door.records().between(removal_at, removal_at + seconds(45)).dump());
+  REQUIRE(door.board().storage.records.size() == 1);
+  CHECK(door.board().storage.records.at(device::StoreKey::role) == role_record);
+  CHECK(sounds(door).back() == Sound::off);
+  if (sounds(door).size() > 1) {
+    CHECK(sound_times(door, Sound::off).back() <= removal_at + milliseconds(100));
+  }
+  CHECK(door.records().kind(RecordKind::restart).count() == 1);
+  CHECK(door.records().kind(RecordKind::transmission).between(removal_at, bench.sim.now()).empty());
+}
+
+TEST_CASE("Removed refuses a sensor packet with the wrong binding, direction or a body") {
+  Bench bench;
+  host::SensorConfig settings;
+  settings.heartbeat_interval_units = 1;
+  host::SimDevice& door = bench.add("door", settings);
+  bench.run_to(3);
+  const Instant due = retained_state(door).heartbeat_planned;
+  bench.sim.run_until(due + milliseconds(200));
+  const auto beats = sent(door, type::heartbeat);
+  REQUIRE(beats.size() == 1);
+  const Record& beat = beats[0];
+  const Instant removal_at = beat.until + seconds(1);
+  SUBCASE("wrong binding") {
+    remove_sensor(bench, door, removal_at, beat.label.counter + 1);
+  }
+  SUBCASE("wrong direction") {
+    remove_sensor(bench, door, removal_at, beat.label.counter, false, true);
+  }
+  SUBCASE("nonempty body") {
+    remove_sensor(bench, door, removal_at, beat.label.counter, true);
+  }
+  bench.sim.run_until(removal_at + seconds(2));
+  CHECK(door.records()
+            .kind(RecordKind::reception)
+            .between(removal_at, bench.sim.now())
+            .where([](const Record& record) { return record.label.counter == 900; })
+            .count() == 1);
+  CHECK(door.board().storage.has(device::StoreKey::pairing));
+  CHECK(door.records().kind(RecordKind::restart).empty());
 }
 
 }  // namespace

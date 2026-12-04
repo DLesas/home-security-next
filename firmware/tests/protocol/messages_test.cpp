@@ -103,9 +103,20 @@ TEST_CASE("unknown message types are refused and never visited") {
     }
     CHECK(protocol::decode_message(byte, protocol::ByteView(), visit) == Error::unknown_type);
   }
-  // Version 1's nineteen, then update query, update status, update offer and key change.
-  CHECK(known == 23);
+  // Version 1's nineteen, four update and key-change types, and Removed.
+  CHECK(known == 24);
   CHECK_FALSE(visited);
+}
+
+TEST_CASE("Removed is type 0x85 and requires an empty body") {
+  std::array<std::uint8_t, 2> plain{};
+  const auto size = protocol::encode_plaintext(protocol::Removed{}, MutableByteView(plain));
+  REQUIRE(size.ok());
+  CHECK(size.value() == 1);
+  CHECK(plain[0] == 0x85);
+  protocol::Removed removed;
+  CHECK(protocol::decode_body({}, removed) == Error::none);
+  CHECK(protocol::decode_body(protocol::ByteView(plain).subspan(1), removed) == Error::bad_length);
 }
 
 TEST_CASE("a reply built without the move fields announces no move") {

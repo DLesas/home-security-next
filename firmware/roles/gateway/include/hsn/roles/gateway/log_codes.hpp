@@ -79,6 +79,8 @@ constexpr std::uint16_t interference = first + 0x1A;
 constexpr std::uint16_t install_waits = first + 0x20;
 /** An update query or status could not go to the hub; it goes at the next event. */
 constexpr std::uint16_t update_send_failed = first + 0x21;
+/** The hub removed this gateway. */
+constexpr std::uint16_t removed_by_hub = first + 0x22;
 }  // namespace gateway_log
 
 }  // namespace hsn::roles::gateway

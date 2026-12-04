@@ -249,6 +249,8 @@ private:
    * first packet under the new key is the answer report_again() sends.
    */
   bool key_change_in_event_ = false;
+  /** A Removed packet has ended this role's work and requested a restart. */
+  bool restart_ = false;
 };
 
 static_assert(device::is_complete_role<SirenRole>, "a role must override every Role method");

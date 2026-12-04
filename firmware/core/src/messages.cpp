@@ -87,6 +87,11 @@ LogEntryList LogEntriesWriter::entries() const {
 
 template <typename Message>
 Error decode_body(ByteView body, Message& out) {
+  if constexpr (Message::type == message_type::removed) {
+    if (!body.empty()) {
+      return Error::bad_length;
+    }
+  }
   return codec::decode_struct(body, out);
 }
 
@@ -117,6 +122,7 @@ template Error decode_body(ByteView, Reply&);
 template Error decode_body(ByteView, DisarmedNotice&);
 template Error decode_body(ByteView, UpdateOffer&);
 template Error decode_body(ByteView, KeyChange&);
+template Error decode_body(ByteView, Removed&);
 template Error decode_body(ByteView, SirenCommand&);
 template Error decode_body(ByteView, SirenSettings&);
 template Error decode_body(ByteView, Welcome&);
@@ -141,6 +147,7 @@ template Result<std::size_t> encode_plaintext(const Reply&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const DisarmedNotice&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const UpdateOffer&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const KeyChange&, MutableByteView);
+template Result<std::size_t> encode_plaintext(const Removed&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const SirenCommand&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const SirenSettings&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const Welcome&, MutableByteView);
