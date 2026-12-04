@@ -16,6 +16,8 @@ constexpr const char* kTag = "hsn.usb";
 constexpr std::uint32_t kDriverBuffer = 2 * (protocol::kMaxEncodedFrameSize + 2);
 /** A write waits at most this for room; a host that reads nothing loses the frame. */
 constexpr std::uint32_t kWriteWaitMs = 100;
+/** How long the computer must stay gone before the link is reported down. */
+constexpr std::int64_t kGoneConfirmUs = 500'000;
 constexpr std::uint32_t kTaskStack = 3072;
 /** Above the main task (1), so bytes are taken off the port promptly. */
 constexpr UBaseType_t kTaskPriority = 5;
@@ -105,6 +107,7 @@ device::HalError UsbLink::connect(const device::LinkTarget& target) {
   static_cast<void>(target);
   generation_.fetch_add(1);
   down_posted_ = false;
+  gone_since_us_ = -1;
   post_state(usb_serial_jtag_is_connected());
   return device::HalError::none;
 }
@@ -127,7 +130,23 @@ bool UsbLink::up() const {
 }
 
 void UsbLink::poll() {
-  if (up_ && !down_posted_ && !usb_serial_jtag_is_connected()) {
+  if (!up_ || down_posted_) {
+    return;
+  }
+  if (usb_serial_jtag_is_connected()) {
+    gone_since_us_ = -1;
+    return;
+  }
+  // ESP-IDF calls the port disconnected after 4 ms without a start-of-frame, and says itself
+  // that a delayed tick can make that happen with the cable in place. On the bench it did, about
+  // twice an hour, and each time the gateway gave up its session. So the computer counts as gone
+  // only when it has stayed gone for kGoneConfirmUs; a pulled cable still does.
+  const std::int64_t now = esp_timer_get_time();
+  if (gone_since_us_ < 0) {
+    gone_since_us_ = now;
+    return;
+  }
+  if (now - gone_since_us_ >= kGoneConfirmUs) {
     down_posted_ = true;
     post_state(false);
   }

@@ -61,7 +61,7 @@ public:
   void delivered_up(bool up_now) {
     up_ = up_now;
   }
-  /** The waiter, each turn: posts down when the computer has gone while up. */
+  /** The waiter, each turn: posts down when the computer has stayed gone half a second while up. */
   void poll();
   /** Before a restart: waits at most `wait_ms` for queued frames to leave. */
   void flush(std::uint32_t wait_ms);
@@ -81,6 +81,8 @@ private:
   std::atomic<std::uint32_t> generation_{0};
   bool up_ = false;
   bool down_posted_ = false;
+  /** When poll() first found the computer gone (esp_timer microseconds); negative while there. */
+  std::int64_t gone_since_us_ = -1;
   std::array<std::uint8_t, protocol::kMaxFrameDataSize> decoded_{};
   /** A zero byte, the encoded frame, and its ending zero byte. */
   std::array<std::uint8_t, protocol::kMaxEncodedFrameSize + 2> frame_{};
