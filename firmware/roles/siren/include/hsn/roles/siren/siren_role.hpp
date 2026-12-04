@@ -162,6 +162,8 @@ private:
   // siren_wifi.cpp
   /** Handles a network link event; USB packets are not for the role. */
   void on_link(const device::LinkEvent& link, device::Instant now);
+  /** Reconnects when a Wi-Fi trial starts or gives up. */
+  void restart_wifi(device::Instant now);
   /** A failed connect is a warning when it starts a run of failures, info after that. */
   device::LogLevel connect_failure_level() const;
   /** Starts a connect with the pairing's link target. */

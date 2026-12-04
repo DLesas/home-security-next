@@ -76,14 +76,41 @@ void GatewayRole::start_network_attempt(device::Instant now) {
     // Keep looking for a computer on USB while on Wi-Fi (protocol section 10).
     state_.timers.arm(GatewayTimer::usb_retry, now + kUsbRetryInterval);
   }
+  const device::LinkTarget target = services_.setup.wifi_trial_target(now);
   device::Link* network = link(device::LinkKind::network);
   if (network == nullptr) {
     connection_failed(now, gateway_log::connect_failed, 0);
     return;
   }
-  const device::HalError error = network->connect(services_.setup.pairing().link_target());
+  const device::HalError error = network->connect(target);
   if (error != device::HalError::none) {
     connection_failed(now, gateway_log::connect_failed, static_cast<std::int32_t>(error));
+  }
+}
+
+void GatewayRole::restart_network(device::Instant now) {
+  end_connection(now);
+  if (device::Link* network = link(device::LinkKind::network); network != nullptr) {
+    network->disconnect();
+  }
+  services_.update.link_changed(device::LinkKind::network, false, now);
+  state_.timers.cancel(GatewayTimer::reconnect);
+  state_.connection.failures = 0;
+  start_network_attempt(now);
+}
+
+void GatewayRole::start_network_hello(device::Instant now) {
+  state_.connection.phase = ConnectionPhase::awaiting_welcome;
+  state_.timers.arm(GatewayTimer::welcome_timeout, now + kWelcomeTimeout);
+  send_hello(device::LinkKind::network, state_.connection.session, now);
+}
+
+void GatewayRole::report_wifi_versions(device::Instant now) {
+  end_connection(now);
+  if (state_.connection.link == device::LinkKind::usb) {
+    start_usb_attempt(now);
+  } else {
+    start_network_hello(now);
   }
 }
 
@@ -204,9 +231,7 @@ void GatewayRole::on_link(const device::LinkEvent& event, device::Instant now) {
     case device::LinkEventKind::up:
       if (event.link == device::LinkKind::network && connection.link == device::LinkKind::network &&
           connection.phase == ConnectionPhase::connecting) {
-        connection.phase = ConnectionPhase::awaiting_welcome;
-        state_.timers.arm(GatewayTimer::welcome_timeout, now + kWelcomeTimeout);
-        send_hello(device::LinkKind::network, connection.session, now);
+        start_network_hello(now);
       }
       break;
     case device::LinkEventKind::down:
@@ -266,6 +291,10 @@ void GatewayRole::on_hub_packet(const device::LinkEvent& event, device::Instant 
       }
     }
     welcomed(now);
+    if (connection.link == device::LinkKind::network &&
+        services_.setup.wifi_trial_joined(services_.log, now)) {
+      report_wifi_versions(now);
+    }
     return;
   }
   on_message(opened.value(), now);
@@ -283,6 +312,20 @@ void GatewayRole::on_message(const protocol::OpenedPacket& opened, device::Insta
         services_.log.add(now, device::LogLevel::error, device::log_code::storage_failed, "erase");
       }
       restart_ = true;
+      return;
+    }
+    case protocol::message_type::wifi_details: {
+      protocol::WifiDetails details;
+      const bool trial = state_.connection.link == device::LinkKind::network;
+      // The secure channel already validated the body before applying the session rule.
+      if (protocol::decode_body(opened.body, details) == protocol::Error::none &&
+          services_.setup.accept_wifi_details(details, trial, services_.log, now)) {
+        if (trial) {
+          restart_network(now);
+        } else {
+          report_wifi_versions(now);
+        }
+      }
       return;
     }
     case protocol::message_type::gateway_settings: {

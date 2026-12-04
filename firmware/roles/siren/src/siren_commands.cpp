@@ -41,6 +41,18 @@ void SirenRole::on_hub_packet(protocol::ByteView packet, Path path, device::Inst
     }
     return;
   }
+  if (type == protocol::message_type::wifi_details) {
+    if (fresh) {
+      protocol::WifiDetails details;
+      // The secure channel already validated the body before applying the counter rule.
+      if (protocol::decode_body(command.packet.body, details) == protocol::Error::none &&
+          services_.setup.accept_wifi_details(details, true, services_.log, now)) {
+        restart_wifi(now);
+      }
+    }
+    answer(path, now);
+    return;
+  }
   if (type == protocol::message_type::key_change || type == protocol::message_type::update_offer) {
     // Neither is a command or settings, and neither is answered with a report here: a Key change
     // by report_again() under the new key, an offer by the update service's packets. A repeat of

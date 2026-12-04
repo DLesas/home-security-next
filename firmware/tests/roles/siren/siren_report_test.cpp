@@ -2,6 +2,8 @@
 // HN(a)46, HN(a)47): every 30 s on Wi-Fi, on LoRa at once when a Wi-Fi report fails, a LoRa check
 // every 5 minutes, Started once per start-up, reconnects on the back-off schedule.
 
+#include <algorithm>
+
 #include "siren_bench.hpp"
 #include "siren_support.hpp"
 
@@ -25,6 +27,149 @@ device::Duration longest_silence(SirenSite& site, device::Instant from, device::
     last = report.at;
   }
   return to - last > longest ? to - last : longest;
+}
+
+TEST_CASE("a siren tries Wi-Fi credentials durably, reports the outcome and keeps sounding") {
+  SirenSite site;
+  site.run_until(seconds(2));
+  auto& network = site.siren.board().network;
+  auto& storage = site.siren.board().storage;
+  auto& wire = site.siren.wire(LinkKind::network);
+  const auto before = storage.records.at(StoreKey::pairing);
+  const auto started = site.hub.received_from("siren", type::started);
+  REQUIRE(started.size() == 1);
+  CHECK(started[0].body.size() == roles::siren::kStartedBodySize);
+  CHECK(started[0].body.at(12) == 1);
+  const auto initial = site.hub.received_from("siren", type::siren_report);
+  REQUIRE_FALSE(initial.empty());
+  CHECK(initial.front().body.size() == roles::siren::kSirenReportBodySize);
+  CHECK(site.reports().back().report.wifi.fields.held == 1);
+
+  // Seal messages under this simulated site's key and the siren settings rule.
+  const auto seal = [&](const auto& message, std::uint32_t counter) {
+    std::array<std::uint8_t, 100> plaintext{};
+    const auto size = protocol::encode_plaintext(message, plaintext);
+    REQUIRE(size.ok());
+    Bytes packet(protocol::kPacketOverhead + size.value());
+    const auto sealed = protocol::seal_packet(
+        site.siren.board().cipher,
+        {protocol::Direction::from_hub, site.siren.services()->channel.address(), counter},
+        protocol::Binding::none(), protocol::ByteView(plaintext).first(size.value()),
+        protocol::PacketLimit::radio, {packet.data(), packet.size()});
+    REQUIRE(sealed.ok());
+    return packet;
+  };
+  const Bytes name{0x74, 0x72, 0x79};
+  const Bytes candidate_secret{0x31, 0x32};
+  constexpr std::uint8_t version = 255;
+  const protocol::WifiDetails details{version, {view_of(name)}, {view_of(candidate_secret)}};
+  bool joins = true;
+  bool restarts = false;
+  SUBCASE("successful trial") {}
+  SUBCASE("failed join while a radio alarm sounds") {
+    joins = false;
+  }
+  SUBCASE("restart resumes the candidate then falls back") {
+    joins = false;
+    restarts = true;
+  }
+
+  network.fail_connect = !joins;
+  wire.send_to_device(seal(details, 100));
+  // See the target handed to connect before the fake link's up event.
+  site.run_until(seconds(2) + milliseconds(26));
+  REQUIRE(storage.has(StoreKey::wifi_trial));
+  CHECK(storage.records.at(StoreKey::pairing) == before);
+  CHECK(site.siren.services()->setup.wifi_versions().held == 1);
+  CHECK(std::equal(name.begin(), name.end(), network.last_target.wifi_name.begin(),
+                   network.last_target.wifi_name.end()));
+  CHECK(std::equal(candidate_secret.begin(), candidate_secret.end(),
+                   network.last_target.wifi_password.begin(),
+                   network.last_target.wifi_password.end()));
+  auto deadline = site.siren.services()->setup.wifi_trial_deadline();
+
+  if (joins) {
+    site.run_until(seconds(5));
+    CHECK(site.siren.services()->setup.wifi_versions().held == version);
+    CHECK_FALSE(storage.has(StoreKey::wifi_trial));
+    const auto wifi = site.reports(reason::regular, HubPath::link);
+    REQUIRE(wifi.size() >= 2);
+    CHECK(wifi.back().report.wifi.fields.held == version);
+    CHECK(wifi.back().report.wifi.fields.not_joined == 0);
+  } else {
+    // A fresh counter with the same candidate must not reset the two-minute deadline.
+    site.sim.schedule(at(seconds(4)), [&] {
+      site.sim.medium().transmit(site.hub.station(), {device::kReplyFrequencyHz, 5}, 14,
+                                 seal(details, 101));
+    });
+    // A sound command received over LoRa during the failed join is acted on before its reply.
+    protocol::SirenCommand sound;
+    sound.action = action::sound_alarm;
+    sound.sound_seconds = 30;
+    const auto alarm_at = seconds(10);
+    site.sim.schedule(at(alarm_at), [&] {
+      site.sim.medium().transmit(site.hub.station(), {device::kReplyFrequencyHz, 5}, 14,
+                                 seal(sound, 102));
+    });
+    site.run_until(seconds(11));
+    REQUIRE(site.sounding());
+    const auto radio =
+        site.siren.records().kind(RecordKind::reception).where([](const host::Record& record) {
+          return record.label.counter == 102;
+        });
+    REQUIRE(radio.count() == 1);
+    CHECK(site.outputs().back().first == radio.records()[0].at);
+    CHECK(site.siren.services()->setup.wifi_versions().held == 1);
+    CHECK(site.siren.services()->setup.wifi_trial_deadline() == deadline);
+
+    if (restarts) {
+      site.siren.restart(at(seconds(15)));
+      site.run_until(seconds(16));
+      REQUIRE(storage.has(StoreKey::wifi_trial));
+      CHECK(storage.records.at(StoreKey::pairing) == before);
+      CHECK(std::equal(name.begin(), name.end(), network.last_target.wifi_name.begin(),
+                       network.last_target.wifi_name.end()));
+      REQUIRE(site.siren.services()->setup.wifi_trial_deadline() > deadline);
+      deadline = site.siren.services()->setup.wifi_trial_deadline();
+    } else {
+      CHECK(deadline == at(seconds(122) + milliseconds(25)));
+    }
+    site.sim.run_until(deadline + milliseconds(-1));
+    CHECK(site.siren.services()->setup.wifi_versions().not_joined == 0);
+    CHECK_FALSE(network.up());
+    network.fail_connect = false;
+    site.sim.run_until(deadline + seconds(1));
+    CHECK(storage.records.at(StoreKey::pairing) == before);
+    CHECK(network.up());
+    CHECK(std::string(network.last_target.wifi_name.begin(), network.last_target.wifi_name.end()) ==
+          "home");
+    const auto wifi = site.reports(reason::regular, HubPath::link);
+    REQUIRE(wifi.size() >= 2);
+    CHECK(wifi.back().report.wifi.fields.held == 1);
+    CHECK(wifi.back().report.wifi.fields.not_joined == version);
+    std::size_t failures = 0;
+    for (const auto& log : site.hub.log_entries_from("siren")) {
+      if (log.code == device::log_code::wifi_not_joined) {
+        CHECK(log.text == "wifi details not joined 255");
+        ++failures;
+      }
+    }
+    CHECK(failures == 1);
+  }
+
+  const auto connects = network.connects;
+  const auto saved = storage.records.at(StoreKey::pairing);
+  const auto answers = site.reports(reason::command_answer).size();
+  wire.send_to_device(seal(details, 103));  // Either already held or the last one given up.
+  if (!joins) {
+    auto held = details;
+    held.version = 1;
+    wire.send_to_device(seal(held, 104));
+  }
+  site.sim.run_for(seconds(1));
+  CHECK(network.connects == connects);
+  CHECK(storage.records.at(StoreKey::pairing) == saved);
+  CHECK(site.reports(reason::command_answer).size() == answers + (joins ? 1 : 2));
 }
 
 TEST_CASE("SR6 D73: a report every 30 s on Wi-Fi and a LoRa check every 5 minutes") {

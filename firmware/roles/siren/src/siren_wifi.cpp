@@ -50,12 +50,13 @@ device::LogLevel SirenRole::connect_failure_level() const {
 }
 
 void SirenRole::connect(device::Instant now) {
+  const device::LinkTarget target = services_.setup.wifi_trial_target(now);
   device::Link* network = services_.hal.network;
   if (network == nullptr) {
     services_.log.add(now, device::LogLevel::error, siren_log::no_network_link, "no network link");
     return;
   }
-  const device::HalError started = network->connect(services_.setup.pairing().link_target());
+  const device::HalError started = network->connect(target);
   if (started != device::HalError::none) {
     services_.log.add(now, connect_failure_level(), siren_log::wifi_connect_failed,
                       "wifi connect failed", static_cast<std::int32_t>(started));
@@ -63,6 +64,17 @@ void SirenRole::connect(device::Instant now) {
     return;
   }
   state_.wifi_path = WifiPath::connecting;
+}
+
+void SirenRole::restart_wifi(device::Instant now) {
+  if (device::Link* network = services_.hal.network; network != nullptr) {
+    network->disconnect();
+  }
+  services_.update.link_changed(device::LinkKind::network, false, now);
+  state_.timers.cancel(SirenTimer::reconnect);
+  state_.reconnect_attempt = 0;
+  state_.wifi_path = WifiPath::down;
+  connect(now);
 }
 
 void SirenRole::on_wifi_failed(device::Instant now) {
@@ -77,6 +89,7 @@ void SirenRole::on_wifi_failed(device::Instant now) {
 }
 
 void SirenRole::on_wifi_up(device::Instant now) {
+  static_cast<void>(services_.setup.wifi_trial_joined(services_.log, now));
   state_.wifi_path = WifiPath::up;
   state_.reconnect_attempt = 0;
   state_.timers.cancel(SirenTimer::reconnect);

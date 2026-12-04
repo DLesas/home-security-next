@@ -203,7 +203,7 @@ Outcome<CommandOpen> SecureChannel::open_command(ByteView packet, protocol::Pack
   if (type != protocol::message_type::siren_command &&
       type != protocol::message_type::siren_settings &&
       type != protocol::message_type::update_offer && type != protocol::message_type::key_change &&
-      type != protocol::message_type::removed) {
+      type != protocol::message_type::removed && type != protocol::message_type::wifi_details) {
     return Outcome<CommandOpen>(Status::refused);
   }
   // A body shorter than its type's fields is not valid (section 3): dropped before the counter is

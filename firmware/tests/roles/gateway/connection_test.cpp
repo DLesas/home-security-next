@@ -2,6 +2,8 @@
 // FW8, FW9, D81, D97, D101): hello, welcome, settings and Started; refused welcomes and packets
 // of other sessions; reconnecting on the back-off schedule; USB or Wi-Fi.
 
+#include <algorithm>
+
 #include "device_support.hpp"
 #include "gateway_bench.hpp"
 #include "hsn/protocol/setup.hpp"
@@ -289,6 +291,103 @@ TEST_CASE("Removed ends an authenticated gateway connection and erases the pairi
   CHECK(gateway.records().kind(RecordKind::restart).count() == 1);
   CHECK(board_link.disconnects == disconnects + 1);
   CHECK(gateway.records().kind(RecordKind::link_sent).between(at(seconds(3)), sim.now()).empty());
+}
+
+TEST_CASE("a gateway tries Wi-Fi before replacing it and stores USB updates at once") {
+  host::Simulation sim;
+  host::DeviceSpec spec;
+  spec.name = "gateway";
+  spec.role = gateway_role();
+  host::SimDevice& gateway = sim.add_device(spec);
+  auto pairing = gateway_pairing();
+  auto path = device::LinkKind::network;
+  bool joins = true;
+  SUBCASE("Wi-Fi joins and receives an authenticated welcome") {}
+  SUBCASE("Wi-Fi cannot join for two minutes") {
+    joins = false;
+  }
+  SUBCASE("USB stores the first details without bringing up Wi-Fi") {
+    pairing.wifi_name.clear();
+    pairing.wifi_password.clear();
+    path = device::LinkKind::usb;
+  }
+  host::provision(gateway.board(), pairing);
+  LinkHub hub(sim, gateway, pairing);
+  hub.attach(path);
+  sim.run_until(at(seconds(2)));
+  REQUIRE(gateway_of(gateway).state().connection.phase == ConnectionPhase::connected);
+  const auto& storage = gateway.board().storage;
+  const auto before = storage.records.at(device::StoreKey::pairing);
+  auto& network = gateway.board().network;
+  const auto original_connects = network.connects;
+  const auto started = hub.got(type::started);
+  REQUIRE(started.size() == 1);
+  CHECK(started[0].body.at(12) == (path == device::LinkKind::usb ? 0 : 1));
+  REQUIRE(hub.hellos == 1);
+  const auto first_hello = hub.got(type::hello).back();
+  CHECK(first_hello.body.at(12) == started[0].body.at(12));
+  CHECK(first_hello.body.at(13) == 0);
+
+  const Bytes name{0x6E, 0x65, 0x77};
+  const Bytes candidate_secret{0x31, 0x32};
+  const protocol::WifiDetails candidate{19, {view_of(name)}, {view_of(candidate_secret)}};
+  network.fail_connect = !joins;
+  hub.auto_welcome = !joins || path == device::LinkKind::usb;
+  hub.send(candidate);
+  sim.run_until(at(seconds(3)));
+
+  if (path == device::LinkKind::network) {
+    CHECK(storage.has(device::StoreKey::wifi_trial));
+    CHECK(storage.records.at(device::StoreKey::pairing) == before);
+    CHECK(original_connects < network.connects);
+    CHECK(std::equal(name.begin(), name.end(), network.last_target.wifi_name.begin(),
+                     network.last_target.wifi_name.end()));
+    CHECK(std::equal(candidate_secret.begin(), candidate_secret.end(),
+                     network.last_target.wifi_password.begin(),
+                     network.last_target.wifi_password.end()));
+    if (joins) {
+      CHECK(network.up());
+      REQUIRE(hub.hellos == 2);
+      CHECK(hub.got(type::hello).back().body.at(12) == 1);
+      hub.auto_welcome = true;
+      hub.welcome();
+    } else {
+      const auto deadline = gateway.services()->setup.wifi_trial_deadline();
+      CHECK(deadline == at(seconds(122) + milliseconds(25)));
+      sim.run_until(deadline + milliseconds(-1));
+      CHECK_FALSE(network.up());
+      CHECK(gateway.services()->setup.wifi_versions().not_joined == 0);
+      CHECK(storage.records.at(device::StoreKey::pairing) == before);
+      network.fail_connect = false;
+      sim.run_until(deadline + seconds(1));
+      CHECK(network.up());
+      CHECK(std::string(network.last_target.wifi_name.begin(),
+                        network.last_target.wifi_name.end()) == pairing.wifi_name);
+    }
+  } else {
+    CHECK(network.connects == original_connects);
+  }
+
+  sim.run_for(seconds(1));
+  const auto hello = hub.got(type::hello).back();
+  CHECK(hello.body.at(12) == (joins ? 19 : 1));
+  CHECK(hello.body.at(13) == (joins ? 0 : 19));
+  CHECK(gateway.services()->setup.wifi_versions().held == hello.body.at(12));
+  CHECK(storage.has(device::StoreKey::wifi_trial) == !joins);
+  if (joins) {
+    CHECK(storage.records.at(device::StoreKey::pairing) != before);
+  } else {
+    CHECK(storage.records.at(device::StoreKey::pairing) == before);
+    const auto codes = hub.log_codes();
+    CHECK(std::count(codes.begin(), codes.end(), device::log_code::wifi_not_joined) == 1);
+  }
+  REQUIRE(gateway_of(gateway).state().connection.phase == ConnectionPhase::connected);
+  const auto connects = network.connects;
+  const auto hellos = hub.hellos;
+  hub.send(candidate);
+  sim.run_for(seconds(1));
+  CHECK(network.connects == connects);
+  CHECK(hub.hellos == hellos);
 }
 
 TEST_CASE("FW7 a lost link is retried after 1, 2, 4, 8, 15, then every 30 s (§7)") {
