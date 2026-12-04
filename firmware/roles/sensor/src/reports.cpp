@@ -148,8 +148,10 @@ void SensorRole::send_try(device::Instant now) {
   if (bit == report_bit::update) {
     sent = send_update_try(now);
   } else if (bit == report_bit::started) {
-    sent = send_message(services_.health.started(protocol::Role::sensor, state_.settings_version),
-                        device::TxClass::essential, kind, now);
+    sent = send_message(
+        services_.health.started(protocol::Role::sensor, state_.settings_version,
+                                 {true, services_.setup.pairing().held_wifi_version()}),
+        device::TxClass::essential, kind, now);
   } else if (bit == report_bit::door) {
     protocol::DoorChanged report;
     static_cast<protocol::SensorStatus&>(report) = status(true, state_.door_changed_at, true, now);

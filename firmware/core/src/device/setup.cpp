@@ -8,6 +8,9 @@ namespace {
 using protocol::ByteView;
 using protocol::MutableByteView;
 
+constexpr std::uint8_t kWifiTrialRecordVersion = 1;
+constexpr Duration kWifiTrialTime = seconds(120);
+
 std::array<std::uint8_t, 4> le_bytes(std::uint32_t value) {
   return {static_cast<std::uint8_t>(value & 0xFFu), static_cast<std::uint8_t>((value >> 8) & 0xFFu),
           static_cast<std::uint8_t>((value >> 16) & 0xFFu),
@@ -35,7 +38,15 @@ PairingRecord PairingRecord::from(const protocol::PairingData& pairing) {
   record.allowed_data_rate_mask = pairing.allowed_data_rate_mask;
   copy_view(pairing.wifi_name.bytes, record.wifi_name, record.wifi_name_size);
   copy_view(pairing.wifi_password.bytes, record.wifi_password, record.wifi_password_size);
+  record.wifi_version = pairing.wifi_version.fields;
   return record;
+}
+
+std::uint8_t PairingRecord::held_wifi_version() const {
+  if (wifi_name_size == 0) {
+    return 0;
+  }
+  return wifi_version == 0 ? 1 : wifi_version;
 }
 
 LinkTarget PairingRecord::link_target() const {
@@ -60,18 +71,128 @@ SetupService::SetupService(Storage& storage, const BuildInfo& build)
     : storage_(storage),
       build_(build),
       role_(storage, StoreKey::role, kRoleRecordVersion, RoleRecord{}),
-      pairing_(storage, StoreKey::pairing, kPairingRecordVersion, PairingRecord{}) {}
+      pairing_(storage, StoreKey::pairing, kPairingRecordVersion, PairingRecord{}),
+      wifi_trial_(storage, StoreKey::wifi_trial, kWifiTrialRecordVersion, WifiTrialRecord{}) {}
 
 HalError SetupService::load() {
   const HalError role_error = role_.load();
   const HalError pairing_error = pairing_.load();
+  const HalError trial_error = wifi_trial_.load();
+  wifi_trial_deadline_ = Instant::never();
   if (role_error != HalError::none && role_error != HalError::not_found) {
     return role_error;
   }
   if (pairing_error != HalError::none && pairing_error != HalError::not_found) {
     return pairing_error;
   }
-  return HalError::none;
+  return trial_error == HalError::not_found ? HalError::none : trial_error;
+}
+
+bool SetupService::current_wifi_trial() const {
+  const auto& trial = wifi_trial_.get();
+  const auto held = pairing().held_wifi_version();
+  return trial.version != 0 && trial.version != held && trial.base_version == held;
+}
+
+protocol::WifiVersions SetupService::wifi_versions() const {
+  const auto& trial = wifi_trial_.get();
+  return {pairing().held_wifi_version(),
+          current_wifi_trial() && trial.name_size == 0 ? trial.version : std::uint8_t{0}};
+}
+
+bool SetupService::accept_wifi_details(const protocol::WifiDetails& details, bool trial,
+                                       LogBuffer& log, Instant now) {
+  const auto versions = wifi_versions();
+  if (details.version == versions.held || details.version == versions.not_joined) {
+    return false;
+  }
+  if (!trial) {
+    return hold_wifi_details(details, log, now);
+  }
+  if (current_wifi_trial() && details.version == wifi_trial_.get().version) {
+    return false;  // A retransmission cannot extend the deadline or restart the join.
+  }
+  WifiTrialRecord candidate;
+  candidate.base_version = versions.held;
+  candidate.version = details.version;
+  copy_view(details.name.bytes, candidate.name, candidate.name_size);
+  copy_view(details.password.bytes, candidate.password, candidate.password_size);
+  if (wifi_trial_.update_durable(candidate) != HalError::none) {
+    log.add(now, LogLevel::error, log_code::storage_failed, "wifi trial write");
+    return false;
+  }
+  wifi_trial_deadline_ = Instant::never();
+  return true;
+}
+
+LinkTarget SetupService::wifi_trial_target(Instant now) {
+  if (wifi_trial_deadline_.is_never() && current_wifi_trial() && wifi_trial_.get().name_size != 0) {
+    wifi_trial_deadline_ = now + kWifiTrialTime;
+  }
+  return wifi_target();
+}
+
+LinkTarget SetupService::wifi_target() const {
+  LinkTarget target = pairing().link_target();
+  if (!wifi_trial_deadline_.is_never()) {
+    const auto& trial = wifi_trial_.get();
+    target.wifi_name = ByteView(trial.name).first(trial.name_size);
+    target.wifi_password = ByteView(trial.password).first(trial.password_size);
+  }
+  return target;
+}
+
+bool SetupService::hold_wifi_details(const protocol::WifiDetails& details, LogBuffer& log,
+                                     Instant now) {
+  // SecureChannel can change the pairing key without updating this service's cache.
+  PairingRecord latest{};
+  MutableByteView bytes(reinterpret_cast<std::uint8_t*>(&latest), sizeof(latest));
+  if (read_record(storage_, StoreKey::pairing, kPairingRecordVersion, bytes) != HalError::none) {
+    log.add(now, LogLevel::error, log_code::storage_failed, "wifi pairing read");
+    return false;
+  }
+  latest.wifi_version = details.version;
+  latest.wifi_name = {};
+  latest.wifi_password = {};
+  copy_view(details.name.bytes, latest.wifi_name, latest.wifi_name_size);
+  copy_view(details.password.bytes, latest.wifi_password, latest.wifi_password_size);
+  if (pairing_.update_durable(latest) != HalError::none) {
+    log.add(now, LogLevel::error, log_code::storage_failed, "wifi pairing write");
+    return false;
+  }
+  wifi_trial_deadline_ = Instant::never();
+  if (wifi_trial_.get().version != 0 && wifi_trial_.erase() != HalError::none) {
+    log.add(now, LogLevel::error, log_code::storage_failed, "wifi trial erase");
+    static_cast<void>(wifi_trial_.load());
+  }
+  return true;
+}
+
+bool SetupService::wifi_trial_joined(LogBuffer& log, Instant now) {
+  if (wifi_trial_deadline_.is_never() || now > wifi_trial_deadline_) {
+    return false;
+  }
+  const auto& trial = wifi_trial_.get();
+  return hold_wifi_details({trial.version,
+                            {ByteView(trial.name).first(trial.name_size)},
+                            {ByteView(trial.password).first(trial.password_size)}},
+                           log, now);
+}
+
+bool SetupService::wifi_trial_expired(LogBuffer& log, Instant now) {
+  if (wifi_trial_deadline_ > now) {
+    return false;
+  }
+  wifi_trial_deadline_ = Instant::never();
+  WifiTrialRecord failed;
+  failed.base_version = wifi_trial_.get().base_version;
+  failed.version = wifi_trial_.get().version;
+  if (wifi_trial_.update(failed) != HalError::none) {
+    log.add(now, LogLevel::error, log_code::storage_failed, "wifi trial result write");
+  }
+  log.add(now, LogLevel::warning, log_code::wifi_not_joined, "wifi details not joined",
+          failed.version);
+  return true;
 }
 
 protocol::Identity SetupService::identity() const {
@@ -104,6 +225,8 @@ HalError SetupService::factory_reset() {
   const HalError error = storage_.erase_all_but_role();
   // The records' cached values must follow the erase, whatever its result.
   static_cast<void>(pairing_.erase());
+  static_cast<void>(wifi_trial_.erase());
+  wifi_trial_deadline_ = Instant::never();
   return error;
 }
 

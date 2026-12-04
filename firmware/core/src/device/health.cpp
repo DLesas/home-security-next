@@ -31,7 +31,8 @@ void Health::running_image(const BootImage& image) {
   image_.fields.failed_version = image.rolled_back ? image.failed : protocol::FirmwareVersion{};
 }
 
-protocol::Started Health::started(std::uint8_t role, std::uint8_t settings_version) const {
+protocol::Started Health::started(std::uint8_t role, std::uint8_t settings_version,
+                                  protocol::Appended<std::uint8_t> wifi_version) const {
   protocol::Started started;
   started.role = role;
   started.firmware_version = build_.version;
@@ -39,6 +40,8 @@ protocol::Started Health::started(std::uint8_t role, std::uint8_t settings_versi
   started.last_fatal_error = last_fatal_;
   started.settings_version = settings_version;
   started.image = image_;
+  started.image.present = started.image.present || wifi_version.present;
+  started.image.fields.wifi_version = wifi_version;
   return started;
 }
 

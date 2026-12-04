@@ -17,12 +17,6 @@ namespace hsn::protocol {
 /** Pairing data format version (section 9). */
 constexpr std::uint8_t kPairingFormatVersion = 1;
 
-/** Longest Wi-Fi network name in bytes (section 9). */
-constexpr std::size_t kMaxWifiNameSize = 32;
-
-/** Longest Wi-Fi password in bytes (section 9). */
-constexpr std::size_t kMaxWifiPasswordSize = 64;
-
 /** First byte of every setup message; no encrypted packet starts with it (section 10). */
 constexpr std::uint8_t kSetupMarker = 0xF1;
 
@@ -63,8 +57,9 @@ struct PairingData {
   std::uint8_t site_channel = 0;
   /** One bit per data rate index; unknown bits pass through. */
   std::uint8_t allowed_data_rate_mask = 0;
-  LengthPrefixed<kMaxWifiNameSize, ByteContent> wifi_name;
-  LengthPrefixed<kMaxWifiPasswordSize, ByteContent> wifi_password;
+  WifiName wifi_name;
+  WifiPassword wifi_password;
+  Appended<std::uint8_t> wifi_version;
 
   /**
    * Wire layout: format version 1, then the fields; a bad version is Error::bad_version and an
@@ -79,7 +74,8 @@ struct PairingData {
         field("siteChannel", &PairingData::site_channel),
         field("allowedDataRateMask", &PairingData::allowed_data_rate_mask),
         field("wifiName", &PairingData::wifi_name),
-        field("wifiPassword", &PairingData::wifi_password));
+        field("wifiPassword", &PairingData::wifi_password),
+        field("wifiVersion", &PairingData::wifi_version));
   }
 };
 

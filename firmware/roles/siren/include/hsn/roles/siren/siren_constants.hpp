@@ -63,9 +63,9 @@ constexpr device::StoreKey kSettingsKey = device::StoreKey::siren_first;
 constexpr std::uint8_t kSettingsRecordVersion = 2;  // 2: the site channel in place of a spare byte
 
 /** Body sizes of the packets the siren sends (protocol section 6). */
-constexpr std::size_t kSirenReportBodySize = 10;
-/** Started with the image fields every image now sends (m3-updates-design.md section 5). */
-constexpr std::size_t kStartedBodySize = 12;
+constexpr std::size_t kSirenReportBodySize = 12;
+/** Started with the running image and held Wi-Fi version (protocol section 6). */
+constexpr std::size_t kStartedBodySize = 13;
 constexpr std::size_t kUpdateStatusBodySize = 14;
 /** One log entry's fixed part: age 4, level 1, code 2, text length 1 (protocol section 6). */
 constexpr std::size_t kLogEntryFixedSize = 8;

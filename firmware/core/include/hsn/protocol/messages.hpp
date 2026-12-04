@@ -33,6 +33,7 @@ constexpr std::uint8_t disarmed_notice = 0x82;
 constexpr std::uint8_t update_offer = 0x83;
 constexpr std::uint8_t key_change = 0x84;
 constexpr std::uint8_t removed = 0x85;
+constexpr std::uint8_t wifi_details = 0x86;
 constexpr std::uint8_t siren_command = 0x90;
 constexpr std::uint8_t siren_settings = 0x91;
 constexpr std::uint8_t welcome = 0xA0;
@@ -240,13 +241,15 @@ struct StartedImage {
   StartedImageFlags flags;
   /** The version that was rolled back; zeros for none. */
   FirmwareVersion failed_version;
+  Appended<std::uint8_t> wifi_version;
 
   /**
-   * Wire layout, 4 bytes, at Started's offset 8.
+   * Wire layout at Started's offset 8: 4 bytes, then the Wi-Fi version at offset 12.
    */
   static constexpr auto layout() {
     return std::make_tuple(field("flags", &StartedImage::flags),
-                           field("failedVersion", &StartedImage::failed_version));
+                           field("failedVersion", &StartedImage::failed_version),
+                           field("wifiVersion", &StartedImage::wifi_version));
   }
 };
 
@@ -261,12 +264,12 @@ struct Started {
   std::uint8_t settings_version = 0;
   /**
    * The running image's state, added for updates. Absent, the body is the older 8 bytes, which a
-   * receiver still accepts; present, 12.
+   * receiver still accepts; present, 12 or 13.
    */
   Appended<StartedImage> image;
 
   /**
-   * Wire layout: 8 bytes, then the image fields' 4 when present.
+   * Wire layout: 8 bytes, then the image fields and Wi-Fi version when present.
    */
   static constexpr auto layout() {
     return std::make_tuple(
@@ -319,15 +322,17 @@ struct UpdateQuery {
   /** Battery, encoded as in a sensor status (battery_code_from_millivolts). */
   std::uint8_t battery_code = 0;
   UpdateQueryFlags flags;
+  Appended<std::uint8_t> wifi_version;
 
   /**
-   * Wire layout, 15 bytes.
+   * Wire layout, 15 bytes followed by the Wi-Fi version.
    */
   static constexpr auto layout() {
     return std::make_tuple(
         field("imageId", &UpdateQuery::image_id), field("held", &UpdateQuery::held),
         field("bytesHeld", &UpdateQuery::bytes_held),
-        field("batteryCode", &UpdateQuery::battery_code), field("flags", &UpdateQuery::flags));
+        field("batteryCode", &UpdateQuery::battery_code), field("flags", &UpdateQuery::flags),
+        field("wifiVersion", &UpdateQuery::wifi_version));
   }
 };
 
@@ -413,6 +418,18 @@ struct SirenReportFlags {
   }
 };
 
+/** The Wi-Fi versions reported by sirens and gateways (D151). */
+struct WifiVersions {
+  std::uint8_t held = 0;
+  std::uint8_t not_joined = 0;
+
+  /** Wire layout: the versions held and given up, one byte each. */
+  static constexpr auto layout() {
+    return std::make_tuple(field("held", &WifiVersions::held),
+                           field("notJoined", &WifiVersions::not_joined));
+  }
+};
+
 /** Siren report (0x10). */
 struct SirenReport {
   static constexpr std::uint8_t type = message_type::siren_report;
@@ -426,9 +443,10 @@ struct SirenReport {
   std::int8_t temperature_celsius = 0;
   /** See SirenReportReason. */
   std::uint8_t reason = 0;
+  Appended<WifiVersions> wifi;
 
   /**
-   * Wire layout, 10 bytes.
+   * Wire layout, 10 bytes followed by the two Wi-Fi versions.
    */
   static constexpr auto layout() {
     return std::make_tuple(field("settingsVersion", &SirenReport::settings_version),
@@ -438,7 +456,8 @@ struct SirenReport {
                            field("flags", &SirenReport::flags),
                            field("cellBatteryCode", &SirenReport::cell_battery_code),
                            field("temperatureCelsius", &SirenReport::temperature_celsius),
-                           field("reason", &SirenReport::reason));
+                           field("reason", &SirenReport::reason),
+                           field("wifi", &SirenReport::wifi));
   }
 };
 
@@ -448,14 +467,16 @@ struct Hello {
   std::array<std::uint8_t, 8> gateway_random{};
   FirmwareVersion firmware_version;
   std::uint8_t settings_version = 0;
+  Appended<WifiVersions> wifi;
 
   /**
-   * Wire layout, 12 bytes.
+   * Wire layout, 12 bytes followed by the two Wi-Fi versions.
    */
   static constexpr auto layout() {
     return std::make_tuple(field("gatewayRandom", &Hello::gateway_random),
                            field("firmwareVersion", &Hello::firmware_version),
-                           field("settingsVersion", &Hello::settings_version));
+                           field("settingsVersion", &Hello::settings_version),
+                           field("wifi", &Hello::wifi));
   }
 };
 
@@ -829,6 +850,34 @@ struct Removed {
   }
 };
 
+/** Longest Wi-Fi network name and password, in bytes (sections 6 and 9). */
+constexpr std::size_t kMaxWifiNameSize = 32;
+constexpr std::size_t kMaxWifiPasswordSize = 64;
+using WifiName = LengthPrefixed<kMaxWifiNameSize, ByteContent>;
+using WifiPassword = LengthPrefixed<kMaxWifiPasswordSize, ByteContent>;
+
+/** Wi-Fi details (0x86), sent by the hub to a paired device. */
+struct WifiDetails {
+  static constexpr std::uint8_t type = message_type::wifi_details;
+  std::uint8_t version = 0;
+  WifiName name;
+  WifiPassword password;
+
+  /** Wire layout: a nonzero version, a nonempty name, and a password, both length-prefixed. */
+  static constexpr auto layout() {
+    return std::make_tuple(
+        checked_field(
+            "version", &WifiDetails::version,
+            // Zero is reserved for reports from a device with no details.
+            +[](std::uint8_t version) { return version != 0; }, Error::bad_value),
+        checked_field(
+            "name", &WifiDetails::name,
+            // An empty name cannot identify a network to join.
+            +[](WifiName name) { return !name.bytes.empty(); }, Error::bad_length),
+        field("password", &WifiDetails::password));
+  }
+};
+
 /** Siren command (0x90). */
 struct SirenCommand {
   static constexpr std::uint8_t type = message_type::siren_command;
@@ -948,8 +997,8 @@ struct GatewaySettings {
 using Messages =
     std::tuple<Heartbeat, DoorChanged, CoverChanged, Button, Started, UpdateQuery, UpdateStatus,
                SirenReport, Hello, ForwardedPacket, GatewayStatus, TransmitResult, Interference,
-               LogEntries, Reply, DisarmedNotice, UpdateOffer, KeyChange, Removed, SirenCommand,
-               SirenSettings, Welcome, TransmitRequest, GatewaySettings>;
+               LogEntries, Reply, DisarmedNotice, UpdateOffer, KeyChange, Removed, WifiDetails,
+               SirenCommand, SirenSettings, Welcome, TransmitRequest, GatewaySettings>;
 
 /**
  * Decodes a body into `out`. A body shorter than its fields is Error::truncated; extra bytes are

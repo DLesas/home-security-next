@@ -128,6 +128,7 @@ void GatewayRole::send_hello(device::LinkKind kind, device::SessionState& sessio
   hello.gateway_random = random;
   hello.firmware_version = services_.hal.build.version;
   hello.settings_version = state_.settings.version;
+  hello.wifi = {true, services_.setup.wifi_versions()};
   const SendResult result = seal_and_send(hello, protocol::Binding::none(), kind);
   if (result.outcome == SendOutcome::seal_failed) {
     services_.log.add(now, device::LogLevel::error, gateway_log::seal_failed, "hello seal",

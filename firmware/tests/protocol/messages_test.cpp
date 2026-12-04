@@ -103,8 +103,8 @@ TEST_CASE("unknown message types are refused and never visited") {
     }
     CHECK(protocol::decode_message(byte, protocol::ByteView(), visit) == Error::unknown_type);
   }
-  // Version 1's nineteen, four update and key-change types, and Removed.
-  CHECK(known == 24);
+  // Version 1's nineteen, four update and key-change types, Removed and Wi-Fi details.
+  CHECK(known == 25);
   CHECK_FALSE(visited);
 }
 
@@ -117,6 +117,65 @@ TEST_CASE("Removed is type 0x85 and requires an empty body") {
   protocol::Removed removed;
   CHECK(protocol::decode_body({}, removed) == Error::none);
   CHECK(protocol::decode_body(protocol::ByteView(plain).subspan(1), removed) == Error::bad_length);
+}
+
+TEST_CASE("Wi-Fi details are type 0x86 with bounded byte fields and a nonzero version") {
+  const Bytes name(32, 0x6E);
+  const Bytes password(64, 0x70);
+  const protocol::WifiDetails details{255, {view(name)}, {view(password)}};
+  Bytes wire(100);
+  const auto encoded =
+      protocol::encode_plaintext(details, MutableByteView(wire.data(), wire.size()));
+  REQUIRE(encoded.ok());
+  CHECK(encoded.value() == 100);
+  CHECK(wire[0] == 0x86);
+  CHECK(wire[1] == 255);
+  CHECK(wire[2] == 32);
+  CHECK(wire[35] == 64);
+  protocol::WifiDetails decoded;
+  REQUIRE(protocol::decode_body(view(wire).subspan(1), decoded) == Error::none);
+  CHECK(decoded.version == 255);
+  CHECK(to_hex(decoded.name.bytes) == to_hex(view(name)));
+  CHECK(to_hex(decoded.password.bytes) == to_hex(view(password)));
+
+  const Bytes open_network{1, 1, 0x6E, 0};
+  REQUIRE(protocol::decode_body(view(open_network), decoded) == Error::none);
+  CHECK(decoded.password.bytes.empty());
+  const auto before = to_json(decoded);
+  CHECK(protocol::decode_body(view(Bytes{0, 1, 0x6E, 0}), decoded) == Error::bad_value);
+  CHECK(protocol::decode_body(view(Bytes{1, 0, 0}), decoded) == Error::bad_length);
+  CHECK(protocol::decode_body(view(Bytes{1, 33}), decoded) == Error::bad_length);
+  CHECK(protocol::decode_body(view(Bytes{1, 1, 0x6E, 65}), decoded) == Error::bad_length);
+  CHECK(protocol::decode_body(view(Bytes{1, 1, 0x6E, 1}), decoded) == Error::truncated);
+  CHECK(to_json(decoded) == before);
+}
+
+TEST_CASE("Wi-Fi report extensions use the documented last offsets") {
+  protocol::Started started;
+  started.image.present = true;
+  started.image.fields.wifi_version = {true, 11};
+  protocol::UpdateQuery query;
+  query.wifi_version = {true, 12};
+  protocol::SirenReport report;
+  report.wifi = {true, {13, 14}};
+  protocol::Hello hello;
+  hello.wifi = {true, {15, 16}};
+  const auto check_suffix = [](const auto& message, std::size_t offset, const Bytes& expected) {
+    std::array<std::uint8_t, 32> buffer{};
+    const auto encoded = protocol::encode_plaintext(message, buffer);
+    REQUIRE(encoded.ok());
+    REQUIRE(encoded.value() == offset + 1 + expected.size());
+    const auto suffix = protocol::ByteView(buffer).subspan(offset + 1, expected.size());
+    CHECK(Bytes(suffix.begin(), suffix.end()) == expected);
+    std::decay_t<decltype(message)> decoded;
+    REQUIRE(protocol::decode_body(protocol::ByteView(buffer).subspan(1, encoded.value() - 1),
+                                  decoded) == Error::none);
+    CHECK(to_json(decoded) == to_json(message));
+  };
+  check_suffix(started, 12, Bytes{11});
+  check_suffix(query, 15, Bytes{12});
+  check_suffix(report, 10, Bytes{13, 14});
+  check_suffix(hello, 12, Bytes{15, 16});
 }
 
 TEST_CASE("a reply built without the move fields announces no move") {

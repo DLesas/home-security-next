@@ -66,7 +66,8 @@ public:
    * Builds the Started message (protocol section 6), with the image fields once running_image()
    * has been called this boot.
    */
-  protocol::Started started(std::uint8_t role, std::uint8_t settings_version) const;
+  protocol::Started started(std::uint8_t role, std::uint8_t settings_version,
+                            protocol::Appended<std::uint8_t> wifi_version = {}) const;
 
   /**
    * Stores `code` and asks for a restart.

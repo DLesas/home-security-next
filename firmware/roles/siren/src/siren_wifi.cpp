@@ -96,7 +96,8 @@ bool SirenRole::send_started_wifi(device::Instant now) {
   }
   const device::HalError sent = send_sealed_wifi(
       services_.channel.seal(
-          services_.health.started(protocol::Role::siren, state_.settings.settings_version),
+          services_.health.started(protocol::Role::siren, state_.settings.settings_version,
+                                   {true, services_.setup.pairing().held_wifi_version()}),
           protocol::Binding::none(), protocol::PacketLimit::link,
           protocol::MutableByteView(link_packet_)),
       now);

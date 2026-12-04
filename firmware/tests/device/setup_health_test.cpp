@@ -147,6 +147,64 @@ TEST_CASE("release sensors and sirens refuse provision; development builds accep
   CHECK(f.storage.has(StoreKey::role));
 }
 
+TEST_CASE("Provision preserves the Wi-Fi version and reads old pairings with or without a name") {
+  Fixture f(false);
+  store_role(f, Role::gateway);
+  SetupService setup(f.storage, f.build);
+  REQUIRE(setup.load() == device::HalError::none);
+  protocol::Provision message = provision_message();
+  std::uint8_t expected = 17;
+  SUBCASE("explicit pairing version") {
+    message.pairing.wifi_version = {true, expected};
+  }
+  SUBCASE("legacy named pairing") {
+    expected = 1;
+  }
+  SUBCASE("legacy empty pairing") {
+    message.pairing.wifi_name.bytes = {};
+    expected = 0;
+  }
+  REQUIRE(f.provision_outcome(f.send(setup, message)) == ProvisionOutcome::accepted);
+  CHECK(setup.pairing().held_wifi_version() == expected);
+  if (!message.pairing.wifi_version.present) {
+    // The old flash record ends after the Wi-Fi password array.
+    f.storage.records.at(StoreKey::pairing).resize(1 + 192);
+  }
+  SetupService restarted(f.storage, f.build);
+  REQUIRE(restarted.load() == device::HalError::none);
+  CHECK(restarted.pairing().held_wifi_version() == expected);
+}
+
+TEST_CASE("a failed Wi-Fi promotion keeps the held pairing and the saved candidate") {
+  Fixture f(false);
+  store_role(f, Role::gateway);
+  SetupService setup(f.storage, f.build);
+  REQUIRE(setup.load() == device::HalError::none);
+  REQUIRE(f.provision_outcome(f.send(setup, provision_message())) == ProvisionOutcome::accepted);
+  const auto held = f.storage.records.at(StoreKey::pairing);
+  const std::array<std::uint8_t, 1> name{0x6E};
+  const protocol::WifiDetails candidate{2, {protocol::ByteView(name)}, {}};
+  f.storage.fail_next_writes = 1;
+  CHECK_FALSE(setup.accept_wifi_details(candidate, true, f.log, at_seconds(1)));
+  CHECK_FALSE(f.storage.has(StoreKey::wifi_trial));
+  CHECK(setup.wifi_trial_target(at_seconds(1)).wifi_name.size() == 4);
+
+  REQUIRE(setup.accept_wifi_details(candidate, true, f.log, at_seconds(2)));
+  CHECK(setup.wifi_trial_target(at_seconds(2)).wifi_name.size() == 1);
+  f.storage.fail_next_writes = 1;
+  CHECK_FALSE(setup.wifi_trial_joined(f.log, at_seconds(3)));
+  CHECK(setup.wifi_versions().held == 1);
+  CHECK(f.storage.records.at(StoreKey::pairing) == held);
+  REQUIRE(f.storage.has(StoreKey::wifi_trial));
+
+  SetupService restarted(f.storage, f.build);
+  REQUIRE(restarted.load() == device::HalError::none);
+  CHECK(restarted.wifi_trial_target(at_seconds(4)).wifi_name.size() == 1);
+  REQUIRE(restarted.wifi_trial_joined(f.log, at_seconds(5)));
+  CHECK(restarted.wifi_versions().held == 2);
+  CHECK_FALSE(f.storage.has(StoreKey::wifi_trial));
+}
+
 TEST_CASE("pairing data that does not decode is answered not valid") {
   Fixture f(true);
   store_role(f, Role::sensor);

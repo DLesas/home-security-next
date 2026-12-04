@@ -279,6 +279,9 @@ Message sample_message(Arena& arena) {
     const json entries =
         json::array({{{"ageTenths", 1}, {"level", 2}, {"code", 3}, {"text", "door"}}});
     from_json(entries, message.entries, arena);
+  } else if constexpr (std::is_same_v<Message, protocol::WifiDetails>) {
+    message.version = 1;
+    message.name.bytes = arena.keep(Bytes{0x6E});
   } else if constexpr (std::is_same_v<Message, protocol::Started>) {
     // The whole body, appended fields included.
     message.image.present = true;

@@ -94,7 +94,8 @@ void GatewayRole::apply_settings(const protocol::GatewaySettings& message, devic
 
 void GatewayRole::send_started(device::Instant now) {
   const protocol::Started started =
-      services_.health.started(protocol::Role::gateway, state_.settings.version);
+      services_.health.started(protocol::Role::gateway, state_.settings.version,
+                               {true, services_.setup.pairing().held_wifi_version()});
   if (!send_to_hub(started, now)) {
     return;
   }

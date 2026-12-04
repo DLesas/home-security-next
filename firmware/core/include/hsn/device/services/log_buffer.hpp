@@ -60,6 +60,8 @@ constexpr std::uint16_t session_refused = 0x0011;
 constexpr std::uint16_t key_changed = 0x0012;
 /** A key change could not be stored or imported; the number is the step that failed. Error. */
 constexpr std::uint16_t key_change_failed = 0x0013;
+/** A trial Wi-Fi version did not reach the hub before its deadline. */
+constexpr std::uint16_t wifi_not_joined = 0x0014;
 }  // namespace log_code
 
 /** Longest text kept per entry; a number may follow it. */
@@ -79,6 +81,8 @@ struct LogRecord {
   /** In the latest prepare()'s packet: release() removes it, and it takes no more repeats. */
   bool in_packet = false;
   std::array<std::uint8_t, kLogTextSize> text{};
+  // The Wi-Fi failure label nearly fills text; keep its value in the record's trailing padding.
+  std::uint8_t wifi_version = 0;
 };
 
 /** The kept entries, oldest first from `start`: plain data in the retained block. */

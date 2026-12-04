@@ -32,6 +32,8 @@ enum class StoreKey : std::uint8_t {
    * checkpoint; UpdateRecord. Removed when the update is confirmed, refused or discarded.
    */
   update = 0x05,
+  /** Candidate Wi-Fi details or the version that failed to join (D151). */
+  wifi_trial = 0x06,
   sensor_first = 0x10,
   sensor_last = 0x1F,
   siren_first = 0x20,

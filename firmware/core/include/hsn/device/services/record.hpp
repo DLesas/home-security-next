@@ -82,15 +82,27 @@ public:
    * failure the value is still held in RAM, and the error is returned.
    */
   HalError update(const T& value) {
+    const HalError error = update_durable(value);
+    if (error != HalError::none) {
+      value_ = value;
+      stored_ = false;
+    }
+    return error;
+  }
+
+  /** Replaces the cached value only after the replacement is durable. */
+  HalError update_durable(const T& value) {
     if (stored_ && std::memcmp(&value_, &value, sizeof(T)) == 0) {
       return HalError::none;
     }
-    value_ = value;
     std::array<std::uint8_t, sizeof(T) + 1> bytes{};
     bytes[0] = version_;
     std::memcpy(bytes.data() + 1, &value, sizeof(T));
     const HalError error = storage_.write(key_, protocol::ByteView(bytes));
-    stored_ = error == HalError::none;
+    if (error == HalError::none) {
+      value_ = value;
+      stored_ = true;
+    }
     return error;
   }
 
