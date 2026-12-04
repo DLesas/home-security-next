@@ -8,10 +8,12 @@ import "./support/render";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
-import type { DeviceObject, GroupObject } from "@hsn/protocol/app";
+import type { AppOpBody, AppOpName, DeviceObject, GroupObject } from "@hsn/protocol/app";
+import type { RequestOutcome } from "../src/hub/channel";
 import { groupsLeftWithout, groupsOfDetail, sirenInUse, sirensSound } from "../src/ui/siren-choice";
 import type { HistoryRow } from "@hsn/protocol/app";
-import { renderWith, textOf } from "./support/screens";
+import { clientScreen, screenAct } from "./support/client-screen";
+import { renderWith, screenWorld, textOf } from "./support/screens";
 
 const groupsUi = await import("../src/ui/groups");
 const detail = await import("../src/ui/device-detail");
@@ -157,6 +159,71 @@ describe("the question before an action leaves a group none of its own sirens", 
     expect(none).not.toContain('data-testid="device-remove"');
     expect(textOf(none)).toContain("Delete hall-siren");
   });
+});
+
+describe("the confirmation before a device is removed (D149)", () => {
+  test.each([
+    ["sensor with a custom interval", "sensor", 23, false, "within about 6 minutes"],
+    ["sensor with a short interval", "sensor", 1, false, "within about 1 minute"],
+    ["sensor without settings in the app", "sensor", undefined, false, "within about 3 minutes"],
+    ["gateway", "gateway", undefined, false, "hall-siren is told now"],
+    ["siren", "siren", undefined, false, "hall-siren is told now"],
+    ["last siren in a group", "siren", undefined, true, "hall-siren is told now"],
+  ] as const)(
+    "%s explains removal before sending the same request",
+    async (_case, role, heartbeat, last, words) => {
+      const device = { ...HALL, role };
+      const world = await screenWorld({
+        devices: { ...devices, [device.id]: device },
+        groups: { 1: group(1, "Downstairs", last ? [device.id] : "all") },
+      });
+      const removals: unknown[] = [];
+      const client = {
+        ...world.client,
+        /** Replies with the sensor's settings and records the removal sent after confirmation. */
+        request<N extends AppOpName>(op: N, body: AppOpBody<N>): Promise<RequestOutcome<N>> {
+          if (op === "device.show" && heartbeat !== undefined)
+            return Promise.resolve({
+              ok: true,
+              repeat: false,
+              body: { device, settings: { heartbeat } },
+            } as RequestOutcome<N>);
+          if (op === "device.remove") {
+            removals.push(body);
+            return Promise.resolve({ ok: true, repeat: false, body: {} } as RequestOutcome<N>);
+          }
+          return Promise.resolve({ ok: false, local: "offline" });
+        },
+      };
+      const screen = clientScreen();
+      try {
+        await screen.render(
+          world.wrap(createElement(detail.DeviceDetail, { id: device.id }), client),
+        );
+        await screenAct(() => Bun.sleep(5));
+        expect(textOf(screen.html())).not.toContain(words);
+        expect(await screen.press("Delete hall-siren")).toBe(true);
+        expect(removals).toEqual([]);
+        const question = textOf(screen.html());
+        if (role === "sensor") {
+          expect(question).toContain(
+            `hall-siren will be told at its next report, ${words}, and will then stop working with this alarm. If it is out of range or has no power, reset it with its button.`,
+          );
+        } else {
+          expect(question).toContain(
+            "hall-siren is told now and will stop working with this alarm.",
+          );
+        }
+        const groupWarning =
+          "Downstairs will then have none of its own sirens left, so every siren will sound for it.";
+        expect(question.includes(groupWarning)).toBe(last);
+        expect(await screen.press(last ? "Remove the siren" : "Yes, remove")).toBe(true);
+        expect(removals).toEqual([{ device: device.id }]);
+      } finally {
+        await screen.close();
+      }
+    },
+  );
 });
 
 describe("the hub's history record of it (group_sirens_gone); no notice to anyone", () => {

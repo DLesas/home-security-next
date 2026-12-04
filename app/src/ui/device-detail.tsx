@@ -11,6 +11,7 @@
 import { Platform } from "react-native";
 import { LiveDeviceUpdateSection } from "../pairing/device-update-section";
 import { APP_OPS, deviceNameValue, type DeviceObject } from "@hsn/protocol/app";
+import { secondsFromFifteenSecondUnits } from "@hsn/protocol/messages";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DeviceItemFacts } from "./devices";
@@ -163,7 +164,14 @@ function SirenTest({ siren }: { readonly siren: number }) {
   );
 }
 
-function RenameRemove({ device }: { readonly device: DeviceObject }) {
+/** Renames a device or asks for confirmation before removing it. */
+function RenameRemove({
+  device,
+  heartbeat,
+}: {
+  readonly device: DeviceObject;
+  readonly heartbeat: number;
+}) {
   const { t } = useTranslation();
   const rename = useAction("device.rename");
   const remove = useAction("device.remove");
@@ -178,6 +186,14 @@ function RenameRemove({ device }: { readonly device: DeviceObject }) {
   const [asking, setAsking] = useState(false);
   const [name, setName] = useState(device.name);
   const [bad, setBad] = useState(false);
+  const question = t("deviceDetail.removeQuestion", { name: device.name });
+  const removal =
+    device.role === "sensor"
+      ? t("deviceDetail.removeSensor", {
+          name: device.name,
+          count: Math.max(1, Math.round(secondsFromFifteenSecondUnits(heartbeat) / 60)),
+        })
+      : t("deviceDetail.removeLinked", { name: device.name });
   const refs =
     remove.outcome !== undefined &&
     !remove.outcome.ok &&
@@ -209,7 +225,7 @@ function RenameRemove({ device }: { readonly device: DeviceObject }) {
         {leftWithout.length === 0 ? (
           <ConfirmButton
             label={t("editing.delete", { name: device.name })}
-            question={t("deviceDetail.removeQuestion", { name: device.name })}
+            question={`${question} ${removal}`}
             yes={t("people.yesRemove")}
             no={t("editing.no")}
             busy={remove.busy}
@@ -229,7 +245,8 @@ function RenameRemove({ device }: { readonly device: DeviceObject }) {
       </Actions>
       {asking && leftWithout.length > 0 ? (
         <SirenDialog
-          title={t("deviceDetail.removeQuestion", { name: device.name })}
+          title={question}
+          detail={removal}
           groups={leftWithout}
           confirm={t("sirens.remove")}
           busy={remove.busy}
@@ -293,7 +310,10 @@ export function DeviceDetail({ id }: { readonly id: number }) {
           <TextLink href={`/device/add?previous=${device.id}`} label={t("pairing.addAgain")} />
         </Section>
       ) : null}
-      <RenameRemove device={device} />
+      <RenameRemove
+        device={device}
+        heartbeat={current !== undefined && "heartbeat" in current ? current.heartbeat : 12}
+      />
       {device.role === "sensor" ? (
         <>
           {stored === undefined ? null : <LiveDeviceUpdateSection device={stored} />}

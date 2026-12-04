@@ -13,6 +13,7 @@ import { Actions, Body, Button, Dialog } from "./parts";
 
 export function SirenDialog({
   title,
+  detail,
   groups,
   confirm,
   onConfirm,
@@ -20,6 +21,7 @@ export function SirenDialog({
   busy = false,
 }: {
   readonly title: string;
+  readonly detail?: string;
   readonly groups: readonly GroupObject[];
   /** What the confirming button does, in words ("Remove the siren"). */
   readonly confirm: string;
@@ -35,6 +37,7 @@ export function SirenDialog({
   }, []);
   return (
     <Dialog title={title} ref={ref} testID="siren-dialog">
+      {detail === undefined ? null : <Body>{detail}</Body>}
       <Body>
         {t("sirens.everyWillSound", {
           count: groups.length,
