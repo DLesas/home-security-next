@@ -111,6 +111,15 @@ describe("silence (D107)", () => {
     expect(missedHeartbeats(rules, { received: 998, expected: 1000 }, I, 30)).toBe(3);
   });
 
+  test.each([
+    [15, 5, 630],
+    [180, 3, 630],
+    [180, 5, 930],
+  ])("at a %i s interval and %i misses the silence period is %i s", (interval, missed, period) => {
+    const now = mono(1_000_000);
+    expect(silentAt(rules, now, missed, interval * 1_000)).toBe(mono(now + period * 1_000_000));
+  });
+
   test("n is the smallest from 3 to 8 with H × pⁿ ≤ 1 ÷ S, else 8; 5 ‡ before a day of data", () => {
     expect(missedHeartbeats(rules, { received: 1000, expected: 1000 }, I, 30)).toBe(3);
     expect(missedHeartbeats(rules, { received: 600, expected: 1000 }, I, 30)).toBe(8);

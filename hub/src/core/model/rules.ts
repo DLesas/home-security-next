@@ -154,6 +154,8 @@ export interface HubRules {
     readonly sensorDefaultMissed: number;
     /** The 30 s ‡. */
     readonly sensorExtraMs: number;
+    /** The heartbeat interval when a sensor is short of airtime. */
+    readonly slowedHeartbeatIntervalMs: number;
     /** n is chosen from the last 7 days. */
     readonly lossDays: number;
     /** Fewer than this many false silence alerts a year on the site. */
@@ -552,6 +554,7 @@ export const DEFAULT_RULES: HubRules = {
     sensorMaxMissed: 8,
     sensorDefaultMissed: 5,
     sensorExtraMs: 30 * SECOND,
+    slowedHeartbeatIntervalMs: 5 * MINUTE,
     lossDays: 7,
     falseAlertsPerYear: 1,
     poorLinkLoss: 0.2,
