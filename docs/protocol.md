@@ -87,7 +87,7 @@ Regular traffic always stays inside the limit, and gives way early to leave room
 
 | Transmitter | Urgent: goes at once | Regular: gives way |
 | --- | --- | --- |
-| Sensor | Door, cover, button and started reports | Heartbeats and log entries: skipped once less than a fifth of the hour's airtime is left |
+| Sensor | Door, cover, button and started reports | Log entries: skipped once less than a fifth of the hour's airtime is left. Heartbeats: from then on no closer together than 5 minutes, or the sensor's own interval when that is longer; they never stop (D150) |
 | Siren controller | Answers to commands, and reports of a change: the cover, mains power, the sounder stopping by itself, Wi-Fi going down | Regular reports and LoRa checks: paced to half of the hour's airtime (section 7). Log entries |
 | Gateway | Siren commands | Replies: the last fifth of the hour's airtime is kept for siren commands |
 
@@ -98,7 +98,7 @@ When a device has used its whole legal hour and has an urgent packet to send:
 - **The packet goes anyway.** This knowingly breaks the 1% rule (10% for a gateway), in a case that should be rare.
 - **One safeguard stays, against a faulty device.** Past the legal hour, a device leaves a gap of nine times the packet's time on air after its last transmission. The wait is at most about half a second at SF7, 4 seconds at SF10 and 13 seconds at SF12. Past the limit a device then sends at most a tenth of the time, so a stuck door switch cannot lock out every other sensor or empty its own cell in hours. The worst hour measured in the simulation, with a door or cover changing every 2 seconds, held about 6½ minutes of airtime: the legal 36 seconds sent back to back, then a tenth of the rest.
 - **It is logged.** Every packet sent past the limit is recorded as a warning, so the hub can tell the user that a device is using too much airtime: a faulty switch, or a sensor too far from its gateway.
-- **Regular traffic stops** on that device until it is back inside the limit.
+- **Regular traffic stops** on that device until it is back inside the limit, except a sensor's heartbeats, which go on at their slowed pace (D150). They are what lets the hub tell a sensor it is armed, so a sensor that sent none could not sound its own alarm.
 
 ### Listening before sending
 
@@ -142,7 +142,7 @@ These remove any guessing, so every implementation produces the same bytes.
 - **Direction:** a receiver drops a packet whose direction bit is not the one it expects. A device never accepts a "to the hub" packet, and the hub never accepts a "from the hub" one.
 - **Order of checks:** a receiver reads only the header, address and counter before the tag is checked. It uses nothing from the encrypted part until the tag passes, and compares tags in constant time.
 - **Bindings as bytes:** a counter used as a binding is its 4 bytes, little-endian. Random values are used as sent.
-- **Body length:** a body shorter than the fields its type lists is not valid, and the packet is dropped. Extra bytes after the known fields are ignored (section 11).
+- **Body length:** a body shorter than the fields its type lists is not valid, and the packet is dropped. Extra bytes after the known fields are ignored (section 11), with one exception: a Removed (0x85) with any body is dropped, because a device must not erase itself on a message it does not wholly understand.
 - **Sensor status:** the body is 7 bytes for heartbeat, door changed and cover changed, and 8 bytes for button.
 - **Battery byte:** (millivolts − 2,500) ÷ 10, rounded to the nearest whole number and limited to 0–255. Decoding gives 2,500 + 10 × the byte.
 - **Rounding:** wherever a value is rounded to the nearest whole number, an exact half rounds up.
@@ -171,7 +171,7 @@ These remove any guessing, so every implementation produces the same bytes.
 | Hub, from a sensor or siren | The tag checks, and the counter is either higher than any accepted from that device, or one of the 64 below the highest (down to highest − 64) that has not been seen yet | The highest counter and which of the 64 below it were seen, per device, saved with the hub's next database commit: at once for a door, cover, button or started report, and within five minutes for routine packets (D112) |
 | Hub, from a gateway | The tag checks, the packet is bound to the current connection, and the counter is higher than the last one on that connection. A hello opens a new connection when its counter is higher than any the hub has accepted from that gateway, so a recorded hello cannot be replayed. A gateway that is already connected is not replaced until the new connection has proved itself with its first packet bound to the new session | The highest counter accepted from each gateway |
 | Sensor | The packet is bound to one of the sensor's own packets in the current exchange | Its own recent counters only, in sleep-retained memory |
-| Siren, commands, settings, update offers and key changes | The tag checks and the counter is higher than the last command accepted; strictly higher, so commands can never be carried out out of order | The last accepted command counter, saved to flash with each command; commands are rare |
+| Siren, commands, settings, update offers, key changes and Removed | The tag checks and the counter is higher than the last command accepted; strictly higher, so commands can never be carried out out of order | The last accepted command counter, saved to flash with each command; commands are rare |
 | Gateway | The packet is bound to the current connection, and its counter is higher than the last one on that connection. The first packet on a new connection may carry any counter | Nothing beyond the connection |
 
 The hub allows the 64-packet window because a siren's report sent over LoRa can arrive after a later report sent over Wi-Fi, and both must count. A packet heard by two gateways is still accepted only once.
@@ -222,6 +222,7 @@ Packets recorded between a backup and its restore are never acted on by the rest
 | 0x82 | Disarmed notice | hub | sensor | LoRa |
 | 0x83 | Update offer | hub | any device | any |
 | 0x84 | Key change | hub | any device | any |
+| 0x85 | Removed | hub | any device | any |
 | 0x90 | Siren command | hub | siren | LoRa and Wi-Fi at once |
 | 0x91 | Siren settings | hub | siren | LoRa, Wi-Fi |
 | 0xA0 | Welcome | hub | gateway | Wi-Fi, USB |
@@ -309,6 +310,10 @@ Over LoRa a device sends only stages 2 to 6, never progress. A sensor sends two 
 | 0 | 16 | The device's new key |
 
 Sent only after a restore (section 7, "Key change after a restore"). Bound as the hub's other answers are: to a sensor, the counter of the packet it answers; to a siren, none, under the strictly higher rule, as settings; to a gateway, its hello's random value, in place of the welcome.
+
+### Removed (0x85)
+
+No body. It tells a device that the hub has removed it (section 7, "Removing a device", D149). Bound as the hub's other answers are: to a sensor, the counter of the packet it answers; to a siren, none, under the strictly higher rule, as settings; to a gateway, its connection's session value. A device that opens one answers nothing. Its body must be empty: unlike every other type, a Removed with extra bytes is dropped (section 3, "Encoding rules").
 
 ### Reply (0x81)
 
@@ -464,6 +469,8 @@ Over Wi-Fi and USB a device sends its entries as they arise. Over LoRa a packet 
 3. The hub replies only if the sensor's settings version differs, the sensor asked for a reply, or an update offer waits for it (D72). The sensor asks on every Nth heartbeat, every 5th by default, which makes a link check every 15 minutes.
 4. The sensor listens briefly at the reply time. It goes back to sleep at once if nothing starts arriving.
 
+A sensor with less than a fifth of its hour's airtime left sends its heartbeats no closer together than 5 minutes, or its own interval when that is longer, and each of those asks for a reply, so the hub's settings and the armed state still reach it (D150, section 2).
+
 ### Door opens while armed
 
 ```
@@ -530,7 +537,7 @@ The sensor retries about 2, 5 and 10 seconds after the event, then every 60 seco
 
 A sensor starts at the fastest data rate the site allows and keeps the rate that last worked (LR4). When two reply-wanted packets in a row go unanswered, it first goes back to listening for replies at its own sending rate, in case the faster reply was what failed, and says so with flag bit 7 in each packet. The hub then answers at the rate the packet arrived at. The sensor returns to its reply rate when a reply tells it one again. If two more go unanswered, it steps its sending rate one slower among the rates it is allowed, and again after every two more. The rates allowed are those of its pairing, until a move of the site replaces them ("Changing the site's channel or rate"). From the slowest allowed rate it goes back to the fastest, so a sensor can never be left on a rate nobody listens at. With one rate allowed, as every site has for now, there is nothing to step to and it keeps its rate. A single loss is usually a collision, and a slower rate would only make collisions likelier. The hub tells it to step faster in a reply when the signal margin is large. While its latest reply-wanted packet is unanswered, a sensor asks for a reply on every heartbeat, not only every Nth, so one that lost touch during an outage is back within a heartbeat or two of the gateway's return.
 
-At slow rates the sensor lengthens its heartbeat to stay inside its airtime: at least 3 minutes at SF11 and 5 minutes at SF12. The hub knows each sensor's rate from the forwarded packets, so its silence timeout follows the real interval (HB8). How many missed heartbeats count as silent depends on that sensor's measured packet loss (D107).
+At slow rates the sensor lengthens its heartbeat to stay inside its airtime: at least 3 minutes at SF11 and 5 minutes at SF12. A sensor short of airtime at any rate slows to one heartbeat every 5 minutes (D150), and the hub cannot see that from the rate; so a sensor is never judged silent sooner than two such heartbeats and 30 seconds, 630 seconds ‡. The hub knows each sensor's rate from the forwarded packets, so its silence timeout follows the real interval (HB8). How many missed heartbeats count as silent depends on that sensor's measured packet loss (D107).
 
 ### Changing the site's channel or rate
 
@@ -660,6 +667,19 @@ A restored hub's replay windows are the backup's, so it acts on no packet sealed
 
 A restore from a backup made before a device's last key change leaves that device with a key the restored hub never knew: it must be paired again.
 
+### Removing a device
+
+A removed device is told, so that it stops sending and no longer holds "armed" (D149).
+
+1. When a device is removed, the hub stops acting on its packets at once: no countdown, no alarm, no state. It keeps the device's key.
+2. **A sensor** is told at its next packet. The hub answers that packet, whatever its type and whether or not it asks for a reply, with Removed (0x85) at the reply moment the packet's type has. A sensor listens after every packet it sends, so it can hear it.
+3. **A siren** is sent Removed at once on both paths, repeated as a siren command is until the siren's link closes or one minute has passed. **A gateway** is sent it on its connection, and the hub then closes the connection.
+4. **A device that opens a Removed** erases its pairing as a factory reset does (its role stays, and a new pairing code is made), sends nothing more, and restarts unpaired. A sensor that was buzzing or sounding its own alarm stops.
+5. **The hub deletes the key** when it has sent Removed in answer to a packet and then heard nothing more from that device for one of its heartbeat intervals plus 30 seconds, or when three heartbeat intervals plus 30 seconds, and at least 10 minutes ‡, have passed since the removal with nothing heard. Until then it answers every packet from the device with Removed again. After that the device is a stranger; if it still sends, it must be reset with its button.
+6. The person removing the device is told this before they confirm: that a sensor is told within about one heartbeat, and that one out of range must be reset by hand. Nobody else is notified (D144).
+
+A device that is removed and paired again before it was told simply gets its new pairing: the old key is deleted at the new pairing.
+
 ### Hub restart
 
 1. The hub sends "report now" to every siren on both paths. A hub restored from a backup sends each siren a key change instead ("Key change after a restore").
@@ -689,6 +709,8 @@ A restore from a backup made before a device's last key change leaves that devic
 | Gets outstanding, and when one is asked again | 4 on Wi-Fi and USB, 8 on Bluetooth; asked again after 2 s, 3 s on Bluetooth ‡ | D137 |
 | Bluetooth update window | 120 s ‡ | D138 |
 | Key changes to one device | at most one every 10 s ‡ | D141 |
+| Heartbeats with less than a fifth of the hour's airtime left | no closer together than 5 minutes, or the sensor's interval when longer | D150 |
+| A removed device's key is kept | until it is told and then quiet for one heartbeat interval plus 30 s; at most three intervals plus 30 s, and at least 10 minutes ‡ | D149 |
 
 ## 9. Pairing data
 

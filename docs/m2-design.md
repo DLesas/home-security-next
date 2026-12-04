@@ -710,6 +710,7 @@ The `notify` module turns decisions into notifications, and three hub events: `c
 | `mode_switched`, `arming_changed` | arm and disarm: one per action, from its summary decision only, never from the per-sensor `armed` and `disarmed` | yes (D75) | no |
 | `schedule_ran` with an open door left waiting or a low battery armed | a schedule's warnings (AL7, AL12), beside its arming's own notice | yes (D75), in `armDisarm` | no |
 | `door_state_unexpected`, `cover_state_unexpected` | a heartbeat shows a door or cover the hub did not expect (D114) | no ‡, in `stateUnexpected` | the door's while its sensor is armed (HD 8); the cover's never |
+| `door_changes_missed` | a sensor's count of door changes ran ahead of the reports the hub accepted while the sensor is armed: a door was opened and the hub missed it (D148). The decision's detail gives the window it happened in | no, in `stateUnexpected` | always (it is raised only while armed); not raised while disarmed |
 | `schedules_waiting_for_clock` | schedules wait for the clock, to *manage system* | no ‡, in `scheduleMissedOrHeldBack` | no |
 | `schedule_missed`, `schedule_held_back` | a schedule entry missed (D116) or held back during an alarm (D117) | no ‡ | no |
 | `update_staged`, `update_healthy` | updates | yes (D75) | no |
