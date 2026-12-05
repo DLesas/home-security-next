@@ -15,10 +15,11 @@
  *   process; the re-run through the system's tool (`setpriv`, `sudo -u`) is not needed.
  *
  * Windows (an elevated administrator, who cannot become a virtual account) checks its peer
- * instead (A11's); nothing here runs there.
+ * instead (A11's). The Wi-Fi command uses the installer's RunAs verb when it needs that token.
  */
 import { readFileSync } from "node:fs";
-import { err, ok, Result } from "neverthrow";
+import { err, errAsync, ok, Result, ResultAsync } from "neverthrow";
+import { windowsSystemTool } from "../src/shell/host-wifi/index.ts";
 
 /** The service's data folders (`hub/src/shell/m2-values.ts`'s `SERVICE`, checked by a test). */
 export const FIXED_DATA_FOLDERS = {
@@ -202,4 +203,50 @@ export function dropTo(account: Account, platform: UnixPlatform): Result<Ids, st
     const problem = idsProblem(ids, account);
     return problem === undefined ? ok(ids) : err(`after the drop: ${problem}`);
   });
+}
+
+const RUN_AS = `
+  $ErrorActionPreference = 'Stop'
+  try {
+    $child = Start-Process -Verb RunAs -FilePath $env:HSN_RUN_AS_PATH -ArgumentList $env:HSN_RUN_AS_ARGS -WindowStyle Hidden -PassThru -Wait
+    [Console]::WriteLine($child.ExitCode)
+  } catch {
+    exit 1
+  }
+`;
+
+/** Quotes an argument for the Windows executable's command-line parser. */
+function windowsArgument(word: string): string {
+  return `"${word.replace(/(\\*)"/gu, '$1$1\\"').replace(/\\+$/u, "$&$&")}"`;
+}
+
+/** Reuses the Windows installer's RunAs verb with only the executable, command and options. */
+export function runWindowsElevated(
+  executable: string,
+  args: readonly string[],
+): ResultAsync<number, "elevationUnavailable"> {
+  const powershell = windowsSystemTool("WindowsPowerShell\\v1.0\\powershell.exe");
+  if (powershell.isErr()) return errAsync("elevationUnavailable");
+  return ResultAsync.fromThrowable(
+    async () => {
+      const child = Bun.spawn(
+        [powershell.value, "-NoProfile", "-NonInteractive", "-Command", RUN_AS],
+        {
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "ignore",
+          windowsHide: true,
+          env: {
+            ...process.env,
+            HSN_RUN_AS_PATH: executable,
+            HSN_RUN_AS_ARGS: args.map(windowsArgument).join(" "),
+          },
+        },
+      );
+      const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+      const code = output.trim();
+      return status === 0 && /^\d{1,3}$/u.test(code) ? Number(code) : undefined;
+    },
+    () => "elevationUnavailable" as const,
+  )().andThen((code) => (code === undefined ? err("elevationUnavailable" as const) : ok(code)));
 }

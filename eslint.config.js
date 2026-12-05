@@ -439,11 +439,12 @@ export default defineConfig(
           patterns: [
             onlyFrom(
               "cli-import",
-              "The CLI may import control-protocol, @hsn/protocol, node:net and neverthrow, never core, shell or db (section 1), but the shell's two Windows files for hsn (section 9).",
+              "The CLI may import control-protocol, @hsn/protocol, node:net and neverthrow, never core, shell or db (section 1), except the shell's Windows files for hsn (section 9) and the host Wi-Fi adapter (D151).",
               [
                 OWN_FOLDER,
                 "\\.\\./src/control-protocol/(?!.*\\.\\.)",
                 "^\\.\\./src/shell/safe/control-socket-(peer|hsn)\\.ts$",
+                "^\\.\\./src/shell/host-wifi/index\\.ts$",
                 PROTOCOL,
                 "node:net$",
                 NEVERTHROW,
@@ -484,6 +485,7 @@ export default defineConfig(
                 "node:crypto$",
                 "node:path$",
                 "^\\.\\./src/shell/safe/control-socket-hsn\\.ts$",
+                "^\\.\\./src/shell/host-wifi/index\\.ts$",
                 "toqr$",
                 NEVERTHROW,
               ],

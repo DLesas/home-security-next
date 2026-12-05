@@ -28,6 +28,8 @@ import type { UnixControlServer } from "../../../src/shell/control/server.ts";
 import { type CliIo, runCli } from "../../../cli/main.ts";
 import { ExitCode } from "../../../cli/exit-codes.ts";
 import { since } from "../../../cli/args.ts";
+import { hostWifiFingerprint, savedWifiPassword } from "../../../cli/host-wifi.ts";
+import type { NetworkRead } from "../../../src/shell/host-wifi/parsers.ts";
 import { Driver, CHIP_B, identityFrame, Role } from "../setup/support/driver.ts";
 import { expectNoKeyLeaks, guardCounts, noteOutput } from "../setup/support/leak-guard.ts";
 import { openServer, type TestFolder, testFolder } from "../shell-control/support.ts";
@@ -686,4 +688,289 @@ describe("hsn open (m2-design.md section 5, the console)", () => {
     expect(run.err[0]).toContain("did not open the console within 120 s");
     expect([...run.out, ...run.err].some((line) => line.includes(SECRET))).toBe(false);
   });
+});
+
+const HOST_WIFI_ARGS = ["site", "wifi", "--from-this-computer"];
+const HOST_WIFI_NAME = "Test café network";
+const HOST_WIFI = {
+  kind: "wifi",
+  name: new TextEncoder().encode(HOST_WIFI_NAME),
+  band: "5",
+  security: "personal",
+} as const;
+const HOST_WIFI_COMMAND = {
+  kind: "siteWifi",
+  name: HOST_WIFI_NAME,
+  password: "test-password-1",
+} as const;
+
+/** Supplies the real CLI with a stand-in whose only password is made up. */
+function hostWifiIo(platform: NodeJS.Platform = "darwin") {
+  const captured = io();
+  const calls: string[] = [];
+  const commands: string[][] = [];
+  const value: CliIo = {
+    ...captured.value,
+    platform,
+    readHostNetwork: () => Promise.resolve(HOST_WIFI),
+    ask: (question) => {
+      calls.push(question);
+      return Promise.resolve("y\n");
+    },
+    hostTool: (argv) => {
+      commands.push(argv);
+      return Promise.resolve(okResult("test-password-1\n"));
+    },
+  };
+  return { ...captured, value, calls, commands };
+}
+
+const unusableWifi = [
+  ["on a cable", { kind: "cable" }],
+  ["off the network", { kind: "none" }],
+  ["could not be read", { kind: "unknown", why: HOST_WIFI_NAME }],
+  ["enterprise", { ...HOST_WIFI, security: "enterprise" }],
+] as const satisfies readonly (readonly [string, NetworkRead])[];
+
+test.each(unusableWifi)(
+  "host Wi-Fi refusal %s reads no password and sends nothing",
+  async (why, network) => {
+    const { value, calls, commands, err } = hostWifiIo();
+    expect(
+      await runCli(HOST_WIFI_ARGS, { ...value, readHostNetwork: () => Promise.resolve(network) }),
+    ).toBe(ExitCode.Refused);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toContain(why);
+    expect(err[0]).toContain("--name and --password");
+    expect(err[0]).not.toContain(HOST_WIFI_NAME);
+    expect(calls).toEqual([]);
+    expect(commands).toEqual([]);
+    expect(received).toEqual([]);
+  },
+);
+
+test("host Wi-Fi confirms before asking macOS for a saved password and sends the typed command", async () => {
+  answer = () => ok({ kind: "siteWifi" });
+  const { value, calls, commands, out, err } = hostWifiIo();
+  const order: string[] = [];
+  const cli: CliIo = {
+    ...value,
+    out: (line) => {
+      order.push("out");
+      value.out(line);
+    },
+    ask: (question) => {
+      order.push("ask");
+      return value.ask(question);
+    },
+    hostTool: (argv) => {
+      order.push("tool");
+      return value.hostTool?.(argv) ?? Promise.resolve(errResult("toolFailed"));
+    },
+  };
+  expect(await runCli(HOST_WIFI_ARGS, cli)).toBe(ExitCode.Ok);
+  expect(order).toEqual(["out", "ask", "tool", "out"]);
+  expect(calls).toEqual([
+    `This computer is on the Wi-Fi network "${HOST_WIFI_NAME}". Use it for your sirens and for device updates? [y/N] `,
+  ]);
+  expect(commands).toEqual([
+    [
+      "/usr/bin/security",
+      "find-generic-password",
+      "-D",
+      "AirPort network password",
+      "-a",
+      HOST_WIFI_NAME,
+      "-w",
+    ],
+  ]);
+  expect(received).toEqual([HOST_WIFI_COMMAND]);
+  expect(out[0]).toContain("2.4 GHz");
+  expect(out.join("\n")).not.toContain(HOST_WIFI_COMMAND.password);
+  expect(out.join("\n")).not.toContain(HOST_WIFI_NAME);
+  expect(err).toEqual([]);
+});
+
+test("host Wi-Fi --yes skips the question and takes the normal success path", async () => {
+  answer = () => ok({ kind: "siteWifi" });
+  const { value, calls, commands, out } = hostWifiIo("linux");
+  const sixGhz: CliIo = {
+    ...value,
+    readHostNetwork: () => Promise.resolve({ ...HOST_WIFI, band: "6" }),
+  };
+  expect(await runCli([...HOST_WIFI_ARGS, "--yes"], sixGhz)).toBe(ExitCode.Ok);
+  expect(calls).toEqual([]);
+  expect(out[0]).toContain("2.4 GHz");
+  expect(commands).toEqual([
+    [
+      "/usr/bin/nmcli",
+      "-s",
+      "-e",
+      "no",
+      "-g",
+      "802-11-wireless-security.psk",
+      "connection",
+      "show",
+      "id",
+      HOST_WIFI_NAME,
+    ],
+  ]);
+  expect(received).toEqual([HOST_WIFI_COMMAND]);
+  expect(out.at(-1)).toBe("the site's Wi-Fi details are set");
+});
+
+test("declining host Wi-Fi setup skips the OS read and sends nothing", async () => {
+  const { value, commands, err } = hostWifiIo();
+  expect(await runCli(HOST_WIFI_ARGS, { ...value, ask: () => Promise.resolve("\n") })).toBe(
+    ExitCode.Refused,
+  );
+  expect(commands).toEqual([]);
+  expect(received).toEqual([]);
+  expect(err).toEqual(["Wi-Fi setup was cancelled."]);
+});
+
+test.each(["darwin", "linux"] as const)(
+  "host Wi-Fi sends nothing if %s refuses or cancels the read",
+  async (platform) => {
+    const { value, err } = hostWifiIo(platform);
+    expect(
+      await runCli([...HOST_WIFI_ARGS, "--yes"], {
+        ...value,
+        hostTool: () => Promise.resolve(errResult("toolFailed")),
+      }),
+    ).toBe(ExitCode.Refused);
+    expect(received).toEqual([]);
+    expect(err).toEqual([
+      platform === "linux"
+        ? "The saved Wi-Fi password could not be read. Run this command with sudo."
+        : "The system did not provide the saved Wi-Fi password.",
+    ]);
+  },
+);
+
+test.each(["--name", "--password"])(
+  "host Wi-Fi excludes %s before looking up the network",
+  async (flag) => {
+    const { value, calls, commands } = hostWifiIo();
+    let reads = 0;
+    expect(
+      await runCli([...HOST_WIFI_ARGS, flag, "ignored"], {
+        ...value,
+        readHostNetwork: () => {
+          reads++;
+          return Promise.resolve(HOST_WIFI);
+        },
+      }),
+    ).toBe(ExitCode.Usage);
+    expect(reads).toBe(0);
+    expect(calls).toEqual([]);
+    expect(commands).toEqual([]);
+    expect(received).toEqual([]);
+  },
+);
+
+test("an open network uses an empty password without running a password tool", async () => {
+  answer = () => ok({ kind: "siteWifi" });
+  const { value, commands } = hostWifiIo();
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--yes"], {
+      ...value,
+      readHostNetwork: () => Promise.resolve({ ...HOST_WIFI, security: "open" }),
+    }),
+  ).toBe(ExitCode.Ok);
+  expect(commands).toEqual([]);
+  expect(received).toEqual([{ ...HOST_WIFI_COMMAND, password: "" }]);
+});
+
+test("Windows requests only the named profile and keeps the synthetic key's spacing", async () => {
+  const commands: string[][] = [];
+  const password = await savedWifiPassword(
+    HOST_WIFI_NAME,
+    "win32",
+    (argv) => {
+      commands.push(argv);
+      return Promise.resolve(okResult("    Schlüsselinhalt     :  test-password-1 \r\n"));
+    },
+    () => "test-netsh",
+  );
+  expect(commands).toEqual([
+    ["test-netsh", "wlan", "show", "profile", `name=${HOST_WIFI_NAME}`, "key=clear"],
+  ]);
+  expect(password.unwrapOr("")).toBe(" test-password-1 ");
+});
+
+test("a Windows profile without an available clear key is refused", async () => {
+  const password = await savedWifiPassword(
+    HOST_WIFI_NAME,
+    "win32",
+    () => Promise.resolve(okResult("    Security key : Present")),
+    () => "test-netsh",
+  );
+  expect(password.isErr()).toBe(true);
+});
+
+test("the unelevated Windows CLI delegates the confirmed Wi-Fi update and shows its success", async () => {
+  const { value, calls, commands, out, err } = hostWifiIo("win32");
+  const raised: string[] = [];
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--data", where.folder], {
+      ...value,
+      elevateWifi: (globals, fingerprint) => {
+        expect(calls).toHaveLength(1);
+        expect(globals.data).toBe(where.folder);
+        raised.push(fingerprint);
+        return Promise.resolve(okResult(ExitCode.Ok));
+      },
+    }),
+  ).toBe(ExitCode.Ok);
+  expect(raised).toEqual([hostWifiFingerprint(HOST_WIFI)]);
+  expect(raised[0]).not.toContain(HOST_WIFI_NAME);
+  expect(commands).toEqual([]);
+  expect(received).toEqual([]);
+  expect(out.at(-1)).toBe("the site's Wi-Fi details are set");
+  expect(err).toEqual([]);
+});
+
+test("cancelling Windows UAC sends nothing and reads no password", async () => {
+  const { value, calls, commands, err } = hostWifiIo("win32");
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--yes"], {
+      ...value,
+      elevateWifi: () => Promise.resolve(errResult("elevationUnavailable")),
+    }),
+  ).toBe(ExitCode.Refused);
+  expect(calls).toEqual([]);
+  expect(commands).toEqual([]);
+  expect(received).toEqual([]);
+  expect(err).toEqual(["Windows administrator approval was cancelled or unavailable."]);
+});
+
+test("the elevation continuation refuses a network that changed during approval", async () => {
+  const { value, calls, commands, err } = hostWifiIo("win32");
+  const original = { ...HOST_WIFI, name: new TextEncoder().encode("Other test Wi-Fi") };
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--yes"], {
+      ...value,
+      confirmedWifi: hostWifiFingerprint(original),
+    }),
+  ).toBe(ExitCode.Refused);
+  expect(calls).toEqual([]);
+  expect(commands).toEqual([]);
+  expect(received).toEqual([]);
+  expect(err).toEqual(["The Wi-Fi network changed after it was confirmed."]);
+});
+
+test("a matching continuation updates the hub from its own password read", async () => {
+  answer = () => ok({ kind: "siteWifi" });
+  const { value, calls, commands, out } = hostWifiIo();
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--yes"], {
+      ...value,
+      confirmedWifi: hostWifiFingerprint(HOST_WIFI),
+    }),
+  ).toBe(ExitCode.Ok);
+  expect(calls).toEqual([]);
+  expect(commands).toHaveLength(1);
+  expect(received).toEqual([HOST_WIFI_COMMAND]);
+  expect(out).toEqual(["the site's Wi-Fi details are set"]);
 });

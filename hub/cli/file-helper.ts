@@ -28,10 +28,7 @@ export const HELPER_ARGUMENT = "--hsn-file-helper";
 
 /** The command that re-runs this `hsn`: the compiled executable alone, or Bun and the script. */
 export function selfCommand(): readonly string[] {
-  const main = Bun.main;
-  return main.startsWith("/$bunfs/") || main === process.execPath
-    ? [process.execPath]
-    : [process.execPath, main];
+  return Bun.isStandaloneExecutable ? [process.execPath] : [process.execPath, Bun.main];
 }
 
 /** The helper's own run: becomes the person, then reads or writes the one file. */
