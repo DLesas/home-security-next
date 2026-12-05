@@ -1,6 +1,7 @@
 /** Siren command (0x90), siren report (0x10) and siren settings (0x91), section 6. */
-import { flagsByte, i8, u16, u8 } from "../codec/field.ts";
+import { appended, flagsByte, i8, u16, u8 } from "../codec/field.ts";
 import { layout } from "../codec/layout.ts";
+import { wifiVersions } from "./wifi.ts";
 
 export const SirenAction = { Off: 0, SoundAlarm: 1, Test: 2, ReportNow: 3 } as const;
 export type SirenAction = (typeof SirenAction)[keyof typeof SirenAction];
@@ -46,6 +47,7 @@ export const sirenReportLayout = layout([
   ["temperatureCelsius", i8],
   // A SirenReportReason value; check with isEnumValue.
   ["reason", u8],
+  ["wifi", appended(wifiVersions)],
 ]);
 
 /** Body of siren settings: 8 bytes. The siren answers with a report. */

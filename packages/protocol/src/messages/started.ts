@@ -2,20 +2,17 @@
  * Started (0x05), section 6: sent once after every start-up. The hub always replies to a
  * sensor's Started, so the body needs no reply-wanted flag.
  *
- * M3 adds two fields at the end of the body (m3-updates-design.md section 5, section 11's rule for
- * extensions): the image flags at offset 8 and the failed version at offset 9. `decodeMessage`
- * reads Started's version-1 body and ignores bytes after it, as every older receiver does, so an
- * M1a device's 8-byte Started and an M3 device's 12-byte one decode the same there; the two new
- * fields are read by `decodeStartedImage` and written by `encodeStartedWithImage`.
+ * M3 appends the image fields at offset 8. D151 appends the Wi-Fi version at offset 12.
+ * Both extensions can be absent on older devices.
  */
 import { ByteReader, ByteWriter, concatBytes } from "../bytes.ts";
-import { flagsByte, u16, u8 } from "../codec/field.ts";
+import { appended, flagsByte, u16, u8 } from "../codec/field.ts";
 import { type CodecValue, layout, layoutMinLength, struct } from "../codec/layout.ts";
 import { fail, ok, type Result } from "../result.ts";
 import { firmwareVersion } from "./common.ts";
 
 /** Body of started: 8 bytes. */
-export const startedLayout = layout([
+const baseStartedLayout = layout([
   // A Role value; check with isEnumValue.
   ["role", u8],
   ["firmwareVersion", firmwareVersion],
@@ -35,16 +32,20 @@ export const STARTED_IMAGE_FLAGS = [
 ] as const;
 
 /** Where the M3 fields start: right after the version-1 body. */
-export const STARTED_IMAGE_OFFSET = layoutMinLength(startedLayout);
+export const STARTED_IMAGE_OFFSET = layoutMinLength(baseStartedLayout);
 
 /** The M3 fields at the end of Started's body: 4 bytes, at offset 8. */
 export const startedImageLayout = layout([
   ["flags", flagsByte(STARTED_IMAGE_FLAGS)],
   // The version that was rolled back; zeros for none.
   ["failedVersion", firmwareVersion],
+  ["wifiVersion", appended(u8)],
 ]);
 
 const startedImage = struct(startedImageLayout);
+
+/** The base Started and its optional image and Wi-Fi extension. */
+export const startedLayout = layout([...baseStartedLayout, ["image", appended(startedImage)]]);
 
 /** The image flags and failed version a Started carries from M3 on. */
 export type StartedImage = CodecValue<typeof startedImage>;
@@ -57,7 +58,7 @@ const STARTED_TYPE = 0x05;
 /**
  * The M3 fields of a Started's plaintext (the type byte, then the body): `null` for a version-1
  * body of exactly 8 bytes (a device older than M3), the fields for a body of 12 bytes or more
- * (bytes after them ignored, as ever). A body of 9 to 11 bytes holds part of the fields and is
+ * (with Wi-Fi version at offset 12 when present). A body of 9 to 11 bytes holds part of the fields and is
  * `truncated`, as is a body under 8 bytes; a plaintext whose type byte is not 0x05 is `badValue`.
  * Never throws.
  */
@@ -73,7 +74,7 @@ export function decodeStartedImage(plaintext: Uint8Array): Result<StartedImage |
 
 /**
  * A Started's plaintext with the M3 fields: the version-1 plaintext `encodeMessage` writes for
- * the same message, then the 4 bytes of `image`. Throws a RangeError for a value a field cannot
+ * the same message, then the image fields and any Wi-Fi version. Throws a RangeError for a value a field cannot
  * hold, as `encodeMessage` does.
  */
 export function encodeStartedWithImage(

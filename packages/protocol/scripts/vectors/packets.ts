@@ -121,6 +121,17 @@ function kebabCase(name: string): string {
   return name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 }
 
+/** Malformed Wi-Fi details that neither wire implementation should accept. */
+const WIFI_DETAILS_INVALID = (
+  [
+    ["version zero", "00016e00", "badValue"],
+    ["empty network name", "010000", "badLength"],
+    ["name length 33", "0121" + "6e".repeat(33) + "00", "badLength"],
+    ["password length 65", "01016e41" + "70".repeat(65), "badLength"],
+    ["cut short inside the password", "01016e0270", "truncated"],
+  ] as const
+).map(([name, body, error]) => ({ name, plaintext: "86" + body, error }));
+
 /** One file per message type, named after it, holding that type's cases in order. */
 export function messageVectorFiles(): Map<string, JsonObject> {
   const files = new Map<string, JsonObject>();
@@ -135,6 +146,7 @@ export function messageVectorFiles(): Map<string, JsonObject> {
       name,
       direction: messageDirection(type),
       cases: cases.map(packetCaseJson),
+      ...(type === MessageType.WifiDetails ? { invalid: WIFI_DETAILS_INVALID } : {}),
     });
   }
   return files;

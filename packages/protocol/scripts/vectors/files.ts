@@ -49,6 +49,7 @@ export const DEVICE_VECTOR_FILES = [
   "update-query.json",
   "update-status.json",
   "welcome.json",
+  "wifi-details.json",
 ] as const;
 
 /** Changes when the file layout changes, so consumers can tell which README applies. */

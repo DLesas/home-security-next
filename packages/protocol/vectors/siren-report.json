@@ -29,12 +29,16 @@
         },
         "cellBatteryCode": 160,
         "temperatureCelsius": 24,
-        "reason": 0
+        "reason": 0,
+        "wifi": {
+          "held": 7,
+          "notJoined": 8
+        }
       },
-      "plaintext": "1002000000341213a01800",
+      "plaintext": "1002000000341213a018000708",
       "nonce": "81706f5e008813000000000000",
       "associatedData": "1081706f5e88130000",
-      "packet": "1081706f5e88130000eb87bd6ce2bb55ad7a2c6f9a25747d279831a1"
+      "packet": "1081706f5e88130000eb87bd6ce2bb55ad7a2c6f52e1c73fbb4e273a0d26"
     },
     {
       "name": "siren answering a command over LoRa, sounding, cold",

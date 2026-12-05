@@ -12,7 +12,12 @@ export type CodecValue<C> = C extends FieldCodec<infer T> ? T : never;
 
 /** The decoded object a layout describes: one property per field. */
 export type LayoutValue<L extends Layout> = {
-  readonly [F in L[number] as F[0]]: CodecValue<F[1]>;
+  readonly [F in L[number] as undefined extends CodecValue<F[1]> ? never : F[0]]: CodecValue<F[1]>;
+} & {
+  readonly [F in L[number] as undefined extends CodecValue<F[1]> ? F[0] : never]?: Exclude<
+    CodecValue<F[1]>,
+    undefined
+  >;
 };
 
 /** Declares a layout, keeping its field names as literal types. */
@@ -34,7 +39,7 @@ function readFields(fields: Layout, reader: ByteReader): Result<Record<string, u
   for (const [name, codec] of fields) {
     const field = codec.read(reader);
     if (!field.ok) return field;
-    value[name] = field.value;
+    if (field.value !== undefined) value[name] = field.value;
   }
   return ok(value);
 }

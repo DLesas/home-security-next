@@ -277,6 +277,11 @@ const LOG_ENTRY = [
 ];
 
 // type: { name, from hub?, paths, fields }
+const WIFI_VERSIONS = [
+  ["held", 0, 1, "u"],
+  ["notJoined", 1, 1, "u"],
+];
+
 const MESSAGES = {
   0x01: { file: "heartbeat.json", fromHub: false, paths: "lora", fields: SENSOR_STATUS },
   0x02: { file: "door-changed.json", fromHub: false, paths: "lora", fields: SENSOR_STATUS },
@@ -297,6 +302,20 @@ const MESSAGES = {
       ["resetCause", 4, 1, "u"],
       ["lastFatalError", 5, 2, "u"],
       ["settingsVersion", 7, 1, "u"],
+      [
+        "image",
+        8,
+        0,
+        "group",
+        {
+          optional: true,
+          fields: [
+            ["flags", 0, 1, ["onTrial", "rolledBack"]],
+            ["failedVersion", 1, 3, "version"],
+            ["wifiVersion", 4, 1, "u", { optional: true }],
+          ],
+        },
+      ],
     ],
   },
   // m3-updates-design.md section 5: update query and update status, any device, any path.
@@ -310,6 +329,7 @@ const MESSAGES = {
       ["bytesHeld", 9, 4, "u"],
       ["batteryCode", 13, 1, "u"],
       ["flags", 14, 1, ["hasWifiDetails", "externalPower"]],
+      ["wifiVersion", 15, 1, "u", { optional: true }],
     ],
   },
   0x07: {
@@ -336,6 +356,7 @@ const MESSAGES = {
       ["cellBatteryCode", 7, 1, "u"],
       ["temperatureCelsius", 8, 1, "i"],
       ["reason", 9, 1, "u", { values: [0, 1, 2, 3] }],
+      ["wifi", 10, 0, "group", { optional: true, fields: WIFI_VERSIONS }],
     ],
   },
   0x20: {
@@ -346,6 +367,7 @@ const MESSAGES = {
       ["gatewayRandom", 0, 8, "bytes"],
       ["firmwareVersion", 8, 3, "version"], // order not stated for hello; as in Started
       ["settingsVersion", 11, 1, "u"],
+      ["wifi", 12, 0, "group", { optional: true, fields: WIFI_VERSIONS }],
     ],
   },
   0x21: {
@@ -447,6 +469,16 @@ const MESSAGES = {
     paths: "any",
     fields: [["newKey", 0, 16, "bytes"]],
   },
+  0x86: {
+    file: "wifi-details.json",
+    fromHub: true,
+    paths: "any",
+    fields: [
+      ["version", 0, 1, "u", { nonzero: true }],
+      ["name", 1, 1, "text", { bytes: true, minBytes: 1, maxBytes: 32 }],
+      ["password", null, 1, "text", { bytes: true, maxBytes: 64 }],
+    ],
+  },
   0x90: {
     file: "siren-command.json",
     fromHub: true,
@@ -510,7 +542,8 @@ const MESSAGES = {
 for (const [type, m] of Object.entries(MESSAGES)) {
   let at = 0;
   for (const [name, offset, size] of m.fields) {
-    if (offset !== at) throw new Error(`table error: type ${type} field ${name} at ${offset}`);
+    if (offset !== null && offset !== at)
+      throw new Error(`table error: type ${type} field ${name} at ${offset}`);
     at += size;
   }
 }
@@ -543,7 +576,15 @@ function writeInt(value, size, signed) {
 function decodeFields(fields, body) {
   const out = {};
   let at = 0;
-  for (const [name, offset, size, kind, options = {}] of fields) {
+  for (const [name, fixedOffset, size, kind, options = {}] of fields) {
+    const offset = fixedOffset ?? at;
+    if (options.optional && body.length === offset) continue;
+    if (kind === "group") {
+      const [group, used] = decodeFields(options.fields, body.subarray(offset));
+      out[name] = group;
+      at = offset + used;
+      continue;
+    }
     if (kind === "rest") {
       if (body.length < offset) reject("truncated");
       const rest = body.subarray(offset);
@@ -569,7 +610,7 @@ function decodeFields(fields, body) {
     if (kind === "text") {
       if (body.length < offset + size) reject("truncated");
       const len = readInt(body, offset, size, false);
-      if (len > options.maxBytes) reject("badLength");
+      if (len > options.maxBytes || len < (options.minBytes ?? 0)) reject("badLength");
       if (body.length < offset + size + len) reject("truncated");
       const raw = body.subarray(offset + size, offset + size + len);
       out[name] = options.bytes ? toHex(raw) : decodeText(raw);
@@ -586,6 +627,7 @@ function decodeFields(fields, body) {
         kind.map((flag, bit) => [flag, ((body[offset] >> bit) & 1) === 1]),
       );
     else throw new Error(`unknown kind ${kind}`);
+    if (options.nonzero && out[name] === 0) reject("badValue");
     at = offset + size;
   }
   return [out, at];
@@ -595,7 +637,9 @@ function encodeFields(fields, value) {
   const parts = [];
   for (const [name, , size, kind, options = {}] of fields) {
     const v = value[name];
-    if (kind === "rest" || kind === "bytes") parts.push(hex(v));
+    if (options.optional && v === undefined) continue;
+    if (kind === "group") parts.push(encodeFields(options.fields, v));
+    else if (kind === "rest" || kind === "bytes") parts.push(hex(v));
     else if (kind === "entries") for (const e of v) parts.push(encodeFields(options.record, e));
     else if (kind === "text") {
       const t = options.bytes ? hex(v) : Buffer.from(v, "utf8");
@@ -677,7 +721,17 @@ const GATEWAY_TYPES = new Set([0x20, 0x21, 0x22, 0x23, 0x24, 0xa0, 0xa1, 0xa2]);
 for (const [typeKey, m] of Object.entries(MESSAGES)) {
   const type = Number(typeKey);
   const F = m.file;
-  const file = load(F, KNOWN_TOP.message);
+  const file = load(F, type === 0x86 ? [...KNOWN_TOP.message, "invalid"] : KNOWN_TOP.message);
+  if (type === 0x86) {
+    for (const c of list(F, file, "invalid"))
+      guard(F, c, () => {
+        knownKeys(F, c, ["name", "plaintext", "error"]);
+        count("bodies: rejected Wi-Fi details");
+        const e = errorOf(() => decodeMessage(hex(c.plaintext), 1));
+        if (e?.code !== c.error)
+          mismatch(F, c.name, `expected ${c.error}, got ${e?.code ?? "accepted"}`);
+      });
+  }
   const fileDirection = m.fromHub ? 1 : 0;
   if (file.messageType !== type)
     mismatch(m.file, "(file)", `messageType ${file.messageType}, expected ${type}`);
@@ -815,7 +869,7 @@ for (const [typeKey, m] of Object.entries(MESSAGES)) {
       // m3-updates-design.md section 5 adds the update offer (43), query (33) and status (32), and
       // section 7 the key change (34).
       if (c.maxLength === 255) {
-        const limit = { 0x30: 50, 0x83: 43, 0x84: 34, 0x06: 33 }[type] ?? 32;
+        const limit = { 0x30: 50, 0x83: 43, 0x84: 34, 0x86: 117, 0x06: 34 }[type] ?? 32;
         if (packet.length > limit)
           mismatch(
             m.file,
@@ -892,7 +946,7 @@ for (const [typeKey, m] of Object.entries(MESSAGES)) {
     } else if (
       type === 0x81 ||
       type === 0x82 ||
-      ((type === 0x83 || type === 0x84) && sensorAddresses.has(c.address))
+      ([0x83, 0x84, 0x86].includes(type) && sensorAddresses.has(c.address))
     ) {
       // The counter (4 bytes) of the sensor packet it answers.
       if (hex(c.binding).length !== 4) {
@@ -1369,8 +1423,10 @@ function timeOnAirMicros(sf, length) {
     ["Hub reply", 32, [72, 247, 453, 1810]],
     ["Disarmed notice", 18, [51, 185, 330, 1319]],
     ["Siren command", 21, [57, 185, 371, 1483]],
-    ["Siren report", 28, [67, 226, 412, 1647]],
-    ["Started", 26, [62, 206, 412, 1647]],
+    ["Siren report", 30, [72, 226, 453, 1647]],
+    ["Started", 31, [72, 247, 453, 1810]],
+    ["Update query", 34, [77, 247, 453, 1810]],
+    ["Wi-Fi details, longest", 117, [195, 636, 1149, 4596]],
     ["Log entry over LoRa, longest", 50, [98, 329, 616, 2302]],
   ];
   for (const [name, length, ms] of TABLE)
@@ -1435,7 +1491,10 @@ const PAIRING = [
   ["allowedDataRateMask", 93, 1, "u", { maskOf: 6 }],
   ["wifiName", 94, 1, "text", { maxBytes: 32, bytes: true }],
 ];
-const PASSWORD = [["wifiPassword", 0, 1, "text", { maxBytes: 64, bytes: true }]];
+const PASSWORD = [
+  ["wifiPassword", 0, 1, "text", { maxBytes: 64, bytes: true }],
+  ["wifiVersion", null, 1, "u", { optional: true }],
+];
 
 // Section 9: hub identity = first 8 bytes of SHA-256 over the 64 key bytes. Decoders do not
 // check it (README), so a case that breaks it on purpose is only noted.
@@ -1492,7 +1551,7 @@ function decodePairing(bytes) {
   const [head, used] = decodeFields(PAIRING, body);
   if (head.address === 0 || head.address === U32_MAX) reject("badAddress");
   const [pw] = decodeFields(PASSWORD, body.subarray(used));
-  return { ...head, ...pw }; // bytes after the password are ignored
+  return { ...head, ...pw };
 }
 function encodePairing(f) {
   return Buffer.concat([Buffer.from([1]), encodeFields(PAIRING, f), encodeFields(PASSWORD, f)]);

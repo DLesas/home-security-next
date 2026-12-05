@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": 1,
+  "messageType": 134,
+  "name": "WifiDetails",
+  "direction": 1,
+  "cases": [
+    {
+      "name": "shortest Wi-Fi details, bound to a sensor query",
+      "canonical": true,
+      "key": "000102030405060708090a0b0c0d0e0f",
+      "direction": 1,
+      "address": 439041101,
+      "counter": 40,
+      "binding": "2c010000",
+      "maxLength": 255,
+      "messageType": 134,
+      "fields": {
+        "version": 1,
+        "name": "6e",
+        "password": ""
+      },
+      "plaintext": "8601016e00",
+      "nonce": "4d3c2b1a012800000000000000",
+      "associatedData": "184d3c2b1a280000002c010000",
+      "packet": "184d3c2b1a280000003326a9ec499a5396493df083f4"
+    },
+    {
+      "name": "longest Wi-Fi details, unbound for a siren",
+      "canonical": true,
+      "key": "101112131415161718191a1b1c1d1e1f",
+      "direction": 1,
+      "address": 1584361601,
+      "counter": 7100,
+      "binding": "",
+      "maxLength": 255,
+      "messageType": 134,
+      "fields": {
+        "version": 255,
+        "name": "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "password": "70707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070"
+      },
+      "plaintext": "86ff206e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e4070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070",
+      "nonce": "81706f5e01bc1b000000000000",
+      "associatedData": "1881706f5ebc1b0000",
+      "packet": "1881706f5ebc1b00006be88c481004d2bf8e5f92944ce5eb91b99345299032eb78d0114c5cfd9f7a220fb07c9c1b4cb023a0ffae3020ad345660a4fab82f5b54fdc9d8afb7b013c5d0ee73022816a9366e079f75b89c45bedf2036264fd67088554c0dfcaa782be919c8483158e9fefaefcf43c0c8"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "version zero",
+      "plaintext": "8600016e00",
+      "error": "badValue"
+    },
+    {
+      "name": "empty network name",
+      "plaintext": "86010000",
+      "error": "badLength"
+    },
+    {
+      "name": "name length 33",
+      "plaintext": "8601216e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e00",
+      "error": "badLength"
+    },
+    {
+      "name": "password length 65",
+      "plaintext": "8601016e417070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070",
+      "error": "badLength"
+    },
+    {
+      "name": "cut short inside the password",
+      "plaintext": "8601016e0270",
+      "error": "truncated"
+    }
+  ]
+}

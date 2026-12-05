@@ -2,16 +2,23 @@
 import { ByteReader, ByteWriter } from "./bytes.ts";
 import { HUB_IDENTITY_LENGTH, SIGNING_KEY_LENGTH } from "./crypto/signing-sizes.ts";
 import { nodeSha256, type Sha256 } from "./crypto/sha256.ts";
-import { fixedBytes, lengthPrefixedBytes, u32, u8, type FieldCodec } from "./codec/field.ts";
+import {
+  appended,
+  fixedBytes,
+  lengthPrefixedBytes,
+  u32,
+  u8,
+  type FieldCodec,
+} from "./codec/field.ts";
 import { type CodecValue, layout, struct } from "./codec/layout.ts";
 import { isValidAddress, KEY_LENGTH } from "./packet/header.ts";
 import { fail, type Result } from "./result.ts";
+import { MAX_WIFI_NAME_BYTES, MAX_WIFI_PASSWORD_BYTES } from "./messages/wifi.ts";
 
 export { HUB_IDENTITY_LENGTH, SIGNING_KEY_LENGTH } from "./crypto/signing-sizes.ts";
 
 export const PAIRING_FORMAT_VERSION = 1;
-export const MAX_WIFI_NAME_BYTES = 32;
-export const MAX_WIFI_PASSWORD_BYTES = 64;
+export { MAX_WIFI_NAME_BYTES, MAX_WIFI_PASSWORD_BYTES } from "./messages/wifi.ts";
 
 const pairingFields = struct(
   layout([
@@ -29,6 +36,7 @@ const pairingFields = struct(
     // (section 9); see wifiBytes. Both may be empty.
     ["wifiName", lengthPrefixedBytes(MAX_WIFI_NAME_BYTES)],
     ["wifiPassword", lengthPrefixedBytes(MAX_WIFI_PASSWORD_BYTES)],
+    ["wifiVersion", appended(u8)],
   ]),
 );
 

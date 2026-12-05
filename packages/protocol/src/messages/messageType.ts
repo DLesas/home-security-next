@@ -21,6 +21,7 @@ export const MessageType = {
   UpdateOffer: 0x83,
   KeyChange: 0x84,
   Removed: 0x85,
+  WifiDetails: 0x86,
   SirenCommand: 0x90,
   SirenSettings: 0x91,
   Welcome: 0xa0,

@@ -3,7 +3,7 @@
  * update query (0x06), update status (0x07), update offer (0x83) and key change (0x84). All four
  * are sealed packets with their receiver's usual rules (section 4). Frozen by the joint step 0.
  */
-import { fixedBytes, flagsByte, u32, u8 } from "../codec/field.ts";
+import { appended, fixedBytes, flagsByte, u32, u8 } from "../codec/field.ts";
 import { layout } from "../codec/layout.ts";
 import { KEY_LENGTH } from "../packet/header.ts";
 import { firmwareVersion } from "./common.ts";
@@ -40,6 +40,7 @@ export const updateQueryLayout = layout([
   // Encoded as in sensor status; see batteryMillivolts.
   ["batteryCode", u8],
   ["flags", flagsByte(UPDATE_QUERY_FLAGS)],
+  ["wifiVersion", appended(u8)],
 ]);
 
 /** Update status stages. */

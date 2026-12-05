@@ -23,6 +23,28 @@ const openEnded = new Set<number>([
 ]);
 
 /** Body length of each fixed-size type, from section 6. */
+const extended = new Set<number>([
+  MessageType.Started,
+  MessageType.UpdateQuery,
+  MessageType.SirenReport,
+  MessageType.Hello,
+]);
+
+/** Whether the sample includes every currently known trailing field. */
+function fullBody(message: Message): boolean {
+  switch (message.type) {
+    case MessageType.Started:
+      return message.image?.wifiVersion !== undefined;
+    case MessageType.UpdateQuery:
+      return message.wifiVersion !== undefined;
+    case MessageType.SirenReport:
+    case MessageType.Hello:
+      return message.wifi !== undefined;
+    default:
+      return true;
+  }
+}
+
 const fixedBodyLength: Readonly<Record<number, number>> = {
   [MessageType.Heartbeat]: 7,
   [MessageType.DoorChanged]: 7,
@@ -62,15 +84,31 @@ describe("every message type", () => {
   test("fixed bodies have the sizes section 6 lists", () => {
     for (const message of samples) {
       const expected = fixedBodyLength[message.type];
-      if (expected !== undefined) expect(encodeMessage(message).length).toBe(1 + expected);
-      else expect(openEnded.has(message.type)).toBe(true);
+      if (expected !== undefined) {
+        const extra =
+          !extended.has(message.type) || !fullBody(message)
+            ? 0
+            : message.type === MessageType.Started
+              ? 5
+              : message.type === MessageType.UpdateQuery
+                ? 1
+                : 2;
+        expect(encodeMessage(message).length).toBe(1 + expected + extra);
+      } else {
+        expect(openEnded.has(message.type) || message.type === MessageType.WifiDetails).toBe(true);
+      }
     }
   });
 
   test("a fixed body cut short at any length is truncated", () => {
     for (const message of samples.filter((m) => !openEnded.has(m.type))) {
       const plaintext = encodeMessage(message);
-      for (let length = 0; length < plaintext.length; length++) {
+      const required = fixedBodyLength[message.type];
+      for (
+        let length = 0;
+        length < (required === undefined ? plaintext.length : required + 1);
+        length++
+      ) {
         expect(decodeMessage(plaintext.subarray(0, length))).toEqual({
           ok: false,
           error: { code: "truncated" },
@@ -80,7 +118,7 @@ describe("every message type", () => {
   });
 
   test("bytes after the known fields are ignored", () => {
-    for (const message of samples.filter((m) => !openEnded.has(m.type))) {
+    for (const message of samples.filter((m) => !openEnded.has(m.type) && fullBody(m))) {
       for (const extra of [fromHex("00"), fromHex("ffffffff"), new Uint8Array(200).fill(0xaa)]) {
         const decoded = decodeMessage(concatBytes(encodeMessage(message), extra));
         const expected: ReturnType<typeof decodeMessage> =

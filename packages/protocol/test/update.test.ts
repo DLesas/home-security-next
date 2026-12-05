@@ -96,6 +96,7 @@ describe("Started's M3 fields", () => {
       value: {
         flags: { onTrial: true, rolledBack: false },
         failedVersion: { major: 9, minor: 8, patch: 7 },
+        wifiVersion: 0xaa,
       },
     });
   });
@@ -124,8 +125,18 @@ describe("Started's M3 fields", () => {
     });
   });
 
-  test("decodeMessage reads the version-1 body whatever follows", () => {
-    expect(decodeMessage(fromHex(v1 + "01" + "000000"))).toEqual({ ok: true, value: started });
+  test("decodeMessage reads the appended image and Wi-Fi version", () => {
+    expect(decodeMessage(fromHex(v1 + "01" + "000000" + "07"))).toEqual({
+      ok: true,
+      value: {
+        ...started,
+        image: {
+          flags: { onTrial: true, rolledBack: false },
+          failedVersion: { major: 0, minor: 0, patch: 0 },
+          wifiVersion: 7,
+        },
+      },
+    });
   });
 
   test("encodeStartedWithImage appends exactly the four bytes", () => {
@@ -159,7 +170,7 @@ describe("Started's M3 fields", () => {
     };
     const withImage = openPacket(sealPacket(started, { ...options, startedImage: image }), open);
     expect(withImage.ok && withImage.value.startedImage).toEqual(image);
-    expect(withImage.ok && withImage.value.message).toEqual(started);
+    expect(withImage.ok && withImage.value.message).toEqual({ ...started, image });
     const plain = openPacket(sealPacket(started, options), open);
     expect(plain.ok && "startedImage" in plain.value).toBe(false);
     const heartbeat: Message = {

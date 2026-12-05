@@ -111,6 +111,36 @@ export function flagsByte<const Names extends readonly string[]>(
   };
 }
 
+/** A trailing field omitted by older peers, with partial values still rejected. */
+export function appended<T>(codec: FieldCodec<T>): FieldCodec<T | undefined> {
+  return {
+    minLength: 0,
+    read: (reader) => (reader.remaining === 0 ? ok(undefined) : codec.read(reader)),
+    write(writer, value) {
+      if (value !== undefined) codec.write(writer, value);
+    },
+  };
+}
+
+/** Enforces a field's semantic bounds on both input and output. */
+export function checked<T>(
+  codec: FieldCodec<T>,
+  valid: (value: T) => boolean,
+  error: "badLength" | "badValue",
+): FieldCodec<T> {
+  return {
+    ...codec,
+    read(reader) {
+      const value = codec.read(reader);
+      return value.ok && !valid(value.value) ? fail(error) : value;
+    },
+    write(writer, value) {
+      if (!valid(value)) throw new RangeError(error);
+      codec.write(writer, value);
+    },
+  };
+}
+
 /** Bytes after a one-byte length, at most `maxBytes` long, used exactly as sent. */
 export function lengthPrefixedBytes(maxBytes: number): FieldCodec<Uint8Array> {
   return {

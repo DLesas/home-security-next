@@ -126,8 +126,10 @@ describe("pairing data", () => {
     });
   });
 
-  test("bytes after the password are ignored", () => {
-    expect(decodePairingData(fromHex(pairingHex + "ffff"))).toEqual({ ok: true, value: pairing });
+  test("the byte after the password is the Wi-Fi version and later bytes are ignored", () => {
+    const latest = { ...pairing, wifiVersion: 255 };
+    expect(decodePairingData(fromHex(pairingHex + "ffff"))).toEqual({ ok: true, value: latest });
+    expect(toHex(encodePairingData(latest))).toBe(pairingHex + "ff");
   });
 });
 

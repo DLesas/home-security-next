@@ -24,6 +24,8 @@ import {
   updateStatusLayout,
 } from "./update.ts";
 
+import { wifiDetailsLayout } from "./wifi.ts";
+
 const bodyLayouts = {
   [MessageType.Heartbeat]: sensorStatusLayout,
   [MessageType.DoorChanged]: sensorStatusLayout,
@@ -44,6 +46,7 @@ const bodyLayouts = {
   [MessageType.UpdateOffer]: updateOfferLayout,
   [MessageType.KeyChange]: keyChangeLayout,
   [MessageType.Removed]: layout([]),
+  [MessageType.WifiDetails]: wifiDetailsLayout,
   [MessageType.SirenCommand]: sirenCommandLayout,
   [MessageType.SirenSettings]: sirenSettingsLayout,
   [MessageType.Welcome]: welcomeLayout,

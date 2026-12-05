@@ -70,12 +70,16 @@
           "minor": 255,
           "patch": 255
         },
-        "settingsVersion": 255
+        "settingsVersion": 255,
+        "wifi": {
+          "held": 255,
+          "notJoined": 0
+        }
       },
-      "plaintext": "20d0d1d2d3d4d5d6d7ffffffff",
+      "plaintext": "20d0d1d2d3d4d5d6d7ffffffffff00",
       "nonce": "c5b4a39200feffffff00000000",
       "associatedData": "10c5b4a392feffffff",
-      "packet": "10c5b4a392feffffff500c4ff8b5c68532ba32b64c826944b67642bbae7c"
+      "packet": "10c5b4a392feffffff500c4ff8b5c68532ba32b64c821e8c264e48de74ef1350"
     }
   ]
 }
