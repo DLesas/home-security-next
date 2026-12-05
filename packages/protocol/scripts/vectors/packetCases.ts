@@ -270,6 +270,22 @@ const replyToLinkCheck: Message = {
   ...noMove,
 };
 
+const gatewayStartedCase = {
+  name: "gateway started, on its connection",
+  device: gateway,
+  counter: 2,
+  binding: session,
+  maxLength: link,
+  message: {
+    type: MessageType.Started,
+    role: Role.Gateway,
+    firmwareVersion: { major: 1, minor: 0, patch: 0 },
+    resetCause: 3,
+    lastFatalError: 0,
+    settingsVersion: 1,
+  },
+} satisfies PacketCase;
+
 export const packetCases: readonly PacketCase[] = [
   // Heartbeat (0x01)
   heartbeatCase,
@@ -487,19 +503,13 @@ export const packetCases: readonly PacketCase[] = [
       settingsVersion: 0,
     },
   },
+  gatewayStartedCase,
   {
+    ...gatewayStartedCase,
     name: "gateway started with a Wi-Fi version, on its connection",
-    device: gateway,
-    counter: 2,
-    binding: session,
-    maxLength: link,
+    counter: 43,
     message: {
-      type: MessageType.Started,
-      role: Role.Gateway,
-      firmwareVersion: { major: 1, minor: 0, patch: 0 },
-      resetCause: 3,
-      lastFatalError: 0,
-      settingsVersion: 1,
+      ...gatewayStartedCase.message,
       image: {
         flags: { onTrial: false, rolledBack: false },
         failedVersion: { major: 0, minor: 0, patch: 0 },
