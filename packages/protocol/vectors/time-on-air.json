@@ -47,6 +47,20 @@
     {
       "dataRate": 0,
       "spreadingFactor": 12,
+      "length": 30,
+      "microseconds": 1646592,
+      "milliseconds": 1646.592
+    },
+    {
+      "dataRate": 0,
+      "spreadingFactor": 12,
+      "length": 31,
+      "microseconds": 1810432,
+      "milliseconds": 1810.432
+    },
+    {
+      "dataRate": 0,
+      "spreadingFactor": 12,
       "length": 32,
       "microseconds": 1810432,
       "milliseconds": 1810.432
@@ -54,9 +68,30 @@
     {
       "dataRate": 0,
       "spreadingFactor": 12,
+      "length": 34,
+      "microseconds": 1810432,
+      "milliseconds": 1810.432
+    },
+    {
+      "dataRate": 0,
+      "spreadingFactor": 12,
+      "length": 43,
+      "microseconds": 2138112,
+      "milliseconds": 2138.112
+    },
+    {
+      "dataRate": 0,
+      "spreadingFactor": 12,
       "length": 50,
       "microseconds": 2301952,
       "milliseconds": 2301.952
+    },
+    {
+      "dataRate": 0,
+      "spreadingFactor": 12,
+      "length": 117,
+      "microseconds": 4595712,
+      "milliseconds": 4595.712
     },
     {
       "dataRate": 0,
@@ -110,6 +145,20 @@
     {
       "dataRate": 1,
       "spreadingFactor": 11,
+      "length": 30,
+      "microseconds": 905216,
+      "milliseconds": 905.216
+    },
+    {
+      "dataRate": 1,
+      "spreadingFactor": 11,
+      "length": 31,
+      "microseconds": 905216,
+      "milliseconds": 905.216
+    },
+    {
+      "dataRate": 1,
+      "spreadingFactor": 11,
       "length": 32,
       "microseconds": 987136,
       "milliseconds": 987.136
@@ -117,9 +166,30 @@
     {
       "dataRate": 1,
       "spreadingFactor": 11,
+      "length": 34,
+      "microseconds": 987136,
+      "milliseconds": 987.136
+    },
+    {
+      "dataRate": 1,
+      "spreadingFactor": 11,
+      "length": 43,
+      "microseconds": 1150976,
+      "milliseconds": 1150.976
+    },
+    {
+      "dataRate": 1,
+      "spreadingFactor": 11,
       "length": 50,
       "microseconds": 1314816,
       "milliseconds": 1314.816
+    },
+    {
+      "dataRate": 1,
+      "spreadingFactor": 11,
+      "length": 117,
+      "microseconds": 2461696,
+      "milliseconds": 2461.696
     },
     {
       "dataRate": 1,
@@ -173,6 +243,20 @@
     {
       "dataRate": 2,
       "spreadingFactor": 10,
+      "length": 30,
+      "microseconds": 452608,
+      "milliseconds": 452.608
+    },
+    {
+      "dataRate": 2,
+      "spreadingFactor": 10,
+      "length": 31,
+      "microseconds": 452608,
+      "milliseconds": 452.608
+    },
+    {
+      "dataRate": 2,
+      "spreadingFactor": 10,
       "length": 32,
       "microseconds": 452608,
       "milliseconds": 452.608
@@ -180,9 +264,30 @@
     {
       "dataRate": 2,
       "spreadingFactor": 10,
+      "length": 34,
+      "microseconds": 452608,
+      "milliseconds": 452.608
+    },
+    {
+      "dataRate": 2,
+      "spreadingFactor": 10,
+      "length": 43,
+      "microseconds": 534528,
+      "milliseconds": 534.528
+    },
+    {
+      "dataRate": 2,
+      "spreadingFactor": 10,
       "length": 50,
       "microseconds": 616448,
       "milliseconds": 616.448
+    },
+    {
+      "dataRate": 2,
+      "spreadingFactor": 10,
+      "length": 117,
+      "microseconds": 1148928,
+      "milliseconds": 1148.928
     },
     {
       "dataRate": 2,
@@ -236,6 +341,20 @@
     {
       "dataRate": 3,
       "spreadingFactor": 9,
+      "length": 30,
+      "microseconds": 226304,
+      "milliseconds": 226.304
+    },
+    {
+      "dataRate": 3,
+      "spreadingFactor": 9,
+      "length": 31,
+      "microseconds": 246784,
+      "milliseconds": 246.784
+    },
+    {
+      "dataRate": 3,
+      "spreadingFactor": 9,
       "length": 32,
       "microseconds": 246784,
       "milliseconds": 246.784
@@ -243,9 +362,30 @@
     {
       "dataRate": 3,
       "spreadingFactor": 9,
+      "length": 34,
+      "microseconds": 246784,
+      "milliseconds": 246.784
+    },
+    {
+      "dataRate": 3,
+      "spreadingFactor": 9,
+      "length": 43,
+      "microseconds": 287744,
+      "milliseconds": 287.744
+    },
+    {
+      "dataRate": 3,
+      "spreadingFactor": 9,
       "length": 50,
       "microseconds": 328704,
       "milliseconds": 328.704
+    },
+    {
+      "dataRate": 3,
+      "spreadingFactor": 9,
+      "length": 117,
+      "microseconds": 635904,
+      "milliseconds": 635.904
     },
     {
       "dataRate": 3,
@@ -299,6 +439,20 @@
     {
       "dataRate": 4,
       "spreadingFactor": 8,
+      "length": 30,
+      "microseconds": 123392,
+      "milliseconds": 123.392
+    },
+    {
+      "dataRate": 4,
+      "spreadingFactor": 8,
+      "length": 31,
+      "microseconds": 133632,
+      "milliseconds": 133.632
+    },
+    {
+      "dataRate": 4,
+      "spreadingFactor": 8,
       "length": 32,
       "microseconds": 133632,
       "milliseconds": 133.632
@@ -306,9 +460,30 @@
     {
       "dataRate": 4,
       "spreadingFactor": 8,
+      "length": 34,
+      "microseconds": 133632,
+      "milliseconds": 133.632
+    },
+    {
+      "dataRate": 4,
+      "spreadingFactor": 8,
+      "length": 43,
+      "microseconds": 164352,
+      "milliseconds": 164.352
+    },
+    {
+      "dataRate": 4,
+      "spreadingFactor": 8,
       "length": 50,
       "microseconds": 174592,
       "milliseconds": 174.592
+    },
+    {
+      "dataRate": 4,
+      "spreadingFactor": 8,
+      "length": 117,
+      "microseconds": 348672,
+      "milliseconds": 348.672
     },
     {
       "dataRate": 4,
@@ -362,6 +537,20 @@
     {
       "dataRate": 5,
       "spreadingFactor": 7,
+      "length": 30,
+      "microseconds": 71936,
+      "milliseconds": 71.936
+    },
+    {
+      "dataRate": 5,
+      "spreadingFactor": 7,
+      "length": 31,
+      "microseconds": 71936,
+      "milliseconds": 71.936
+    },
+    {
+      "dataRate": 5,
+      "spreadingFactor": 7,
       "length": 32,
       "microseconds": 71936,
       "milliseconds": 71.936
@@ -369,9 +558,30 @@
     {
       "dataRate": 5,
       "spreadingFactor": 7,
+      "length": 34,
+      "microseconds": 77056,
+      "milliseconds": 77.056
+    },
+    {
+      "dataRate": 5,
+      "spreadingFactor": 7,
+      "length": 43,
+      "microseconds": 87296,
+      "milliseconds": 87.296
+    },
+    {
+      "dataRate": 5,
+      "spreadingFactor": 7,
       "length": 50,
       "microseconds": 97536,
       "milliseconds": 97.536
+    },
+    {
+      "dataRate": 5,
+      "spreadingFactor": 7,
+      "length": 117,
+      "microseconds": 194816,
+      "milliseconds": 194.816
     },
     {
       "dataRate": 5,

@@ -3,7 +3,7 @@ import { DATA_RATE_COUNT, eventListenMs, spreadingFactor, timeOnAirMs } from "..
 import type { Json, JsonObject } from "./json.ts";
 
 /** The packet lengths in section 2's table, plus the shortest and longest radio packets. */
-const LENGTHS = [0, 18, 21, 25, 26, 28, 32, 50, 255];
+const LENGTHS = [0, 18, 21, 25, 26, 28, 30, 31, 32, 34, 43, 50, 117, 255];
 
 function spreadingFactorOf(dataRate: number): number {
   const sf = spreadingFactor(dataRate);

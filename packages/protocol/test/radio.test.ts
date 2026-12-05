@@ -33,8 +33,10 @@ describe("time on air", () => {
     ["hub reply", 32, [72, 247, 453, 1810]],
     ["disarmed notice", 18, [51, 185, 330, 1319]],
     ["siren command", 21, [57, 185, 371, 1483]],
-    ["siren report", 28, [67, 226, 412, 1647]],
-    ["started", 26, [62, 206, 412, 1647]],
+    ["siren report", 30, [72, 226, 453, 1647]],
+    ["started", 31, [72, 247, 453, 1810]],
+    ["update query", 34, [77, 247, 453, 1810]],
+    ["Wi-Fi details, longest", 117, [195, 636, 1149, 4596]],
     ["log entry over LoRa, longest", 50, [98, 329, 616, 2302]],
   ];
   test.each(table)("%s, %i bytes, matches the spec table", (_, length, expected) => {

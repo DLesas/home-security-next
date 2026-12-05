@@ -1459,16 +1459,23 @@ function timeOnAirMicros(sf, length) {
   // Worked example in S2: SF7, 16 bytes, 51.5 ms.
   if (timeOnAirMicros(7, 16) !== 51456)
     mismatch("S2", "worked example", `${timeOnAirMicros(7, 16)} µs`);
-  // Packet sizes in section 2's table against the body tables.
-  const size = (type) =>
-    HEADER_LENGTH + 1 + MESSAGES[type].fields.reduce((a, f) => a + f[2], 0) + TAG_LENGTH;
+  // Packet sizes in section 2's table against the body tables, with all extensions present.
+  const maxBodySize = (fields) =>
+    fields.reduce(
+      (total, [, , size, kind, options = {}]) =>
+        total + (kind === "group" ? maxBodySize(options.fields) : size + (options.maxBytes ?? 0)),
+      0,
+    );
+  const size = (type) => HEADER_LENGTH + 1 + maxBodySize(MESSAGES[type].fields) + TAG_LENGTH;
   for (const [name, type, bytes] of [
     ["Sensor status", 0x01, 25],
     ["Hub reply", 0x81, 32],
     ["Disarmed notice", 0x82, 18],
     ["Siren command", 0x90, 21],
-    ["Siren report", 0x10, 28],
-    ["Started", 0x05, 26],
+    ["Siren report", 0x10, 30],
+    ["Started", 0x05, 31],
+    ["Update query", 0x06, 34],
+    ["Wi-Fi details, longest", 0x86, 117],
   ])
     if (size(type) !== bytes)
       mismatch(
