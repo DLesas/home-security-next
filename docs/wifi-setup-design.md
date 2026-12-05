@@ -1,12 +1,14 @@
 # Wi-Fi from the hub computer, and a Wi-Fi change that reaches paired devices
 
-Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). Section 3 is specified in [protocol.md](protocol.md) and built (2026-12-05), not yet tried on boards. Section 2 is not built yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
+Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). Section 3 is specified in [protocol.md](protocol.md) and built (2026-12-05), not yet tried on boards. Of section 2, the command, the line in `hsn site show` and the moved-network notification are built (2026-12-05); the installer's offer and the app's suggestion are not. The saved password has not been read for real on any system yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
 
 ## 1. What exists today
 
+As it was on 2026-12-04, before this was built:
+
 - The site has one Wi-Fi network: a name and a password, set with `hsn site wifi --name <name> --password <password|->` or the app's `site.wifi`. The hub keeps both in its database. `site.show` gives the name, never the password.
 - A device receives them once, in its pairing data ([protocol.md](protocol.md) section 9). Sirens need them, and so does a gateway that is not on USB. Sensors get them too, for firmware updates over Wi-Fi.
-- Nothing sends them again. A device paired before the Wi-Fi was set has none, and a changed password reaches no device: each must be paired again. On the bench on 2026-12-04 the sensor was paired with no Wi-Fi set, so a rollout held it as `needsPhone`.
+- Nothing sent them again. A device paired before the Wi-Fi was set had none, and a changed password reached no device: each had to be paired again. On the bench on 2026-12-04 the sensor was paired with no Wi-Fi set, so a rollout held it as `needsPhone`. Section 3 changes this.
 
 ## 2. Reading the network from the hub computer
 
@@ -14,15 +16,17 @@ Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). 
 
 | System | How ‡ | Rights |
 | --- | --- | --- |
-| Windows | `netsh wlan show interfaces`: the name, the radio band and whether the network uses a shared password | none |
-| macOS | the system's Wi-Fi interface (CoreWLAN, or `networksetup -getairportnetwork`) | recent versions give the name only to a program allowed to use location |
-| Linux | NetworkManager: `nmcli -t -f active,ssid dev wifi` | none |
+| Windows | `netsh wlan show interfaces`: the name, the radio band and whether the network uses a shared password | recent Windows 11 gives the name only while Location services are on ‡; whether the hub's service account is given it is not measured |
+| macOS | none found. Measured on macOS 27 (2026-12-05): `ipconfig getsummary` hides the name, `networksetup` says it is not on a network, `system_profiler` did not answer in 5 seconds, `wdutil` needs `sudo` | so on a Mac the result is "not known", and the command falls back to typing |
+| Linux | NetworkManager: `nmcli -t -f active,ssid,chan,security dev wifi` | none ‡ |
+
+Windows and Linux are parsed from sample outputs only (English and German for Windows); neither has been run on a real machine yet. The hub reads the name at start and every 60 seconds. `hsn site show` shows it to the person at the computer; it goes into no log and no event.
 
 **The password.** Every system guards saved Wi-Fi passwords, and the hub's own service account has no right to them. So the service never reads the password. A person does, once, with the system's own permission prompt:
 
 | System | How ‡ | The prompt |
 | --- | --- | --- |
-| Windows | `netsh wlan show profile name="<name>" key=clear` | administrator rights (the UAC prompt) |
+| Windows | `netsh wlan show profile name="<name>" key=clear` | administrator rights (the UAC prompt). The command starts an elevated copy of itself, which checks the network is still the one confirmed, reads the password and gives it to the hub itself: the password passes through no file and no command line |
 | macOS | the keychain item of the network (`security find-generic-password -D "AirPort network password" -a "<name>" -w`) | the keychain's password dialog |
 | Linux | `nmcli -s -g 802-11-wireless-security.psk connection show "<name>"` | root, or the desktop's own prompt |
 
