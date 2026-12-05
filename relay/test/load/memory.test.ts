@@ -57,6 +57,8 @@ beforeAll(async () => {
     {
       stdout: "ignore",
       stderr: "pipe",
+      // Bun 1.4.2 can keep freed native pages resident after GC. Purge them at collection.
+      env: { ...process.env, MIMALLOC_PURGE_DELAY: "0" },
       ipc(message: unknown) {
         if (message === "memory-collected") collections += 1;
       },

@@ -13,7 +13,8 @@ import {
   parseEvent,
   parseEventV2,
 } from "@hsn/protocol/app";
-import { renderWith, textOf } from "./support/screens";
+import { renderWith, screenWorld, textOf } from "./support/screens";
+import { clientScreen, screenAct } from "./support/client-screen";
 import { applyEvent, EMPTY_LIVE } from "../src/state/live";
 
 const banners = await import("../src/ui/banners");
@@ -385,21 +386,49 @@ describe("news and the settings index", () => {
     expect(html).not.toContain('role="status"');
   });
 
-  test("Settings opens a list of its eight pages, each a whole-row link with what it is for", async () => {
-    const route = await import("../src/app/settings");
-    const html = await renderWith(createElement(route.default), {});
-    const hrefs = [...html.matchAll(/href="([^"]+)"/gu)].map((m) => m[1]);
-    expect(hrefs).toEqual([
-      "/people",
-      "/schedules",
-      "/site",
-      "/backup",
-      "/updates",
-      "/link",
-      "/status",
-      "/setup",
-    ]);
-    expect(textOf(html)).toContain("Schedules Arm, disarm or switch mode at times you set.");
+  test("Settings offers restore after the phone confirms it holds a backup key", async () => {
+    const { default: Settings } = await import("../src/app/settings");
+    const { PhoneProvider } = await import("../src/ui/phone-parts");
+    const { standInPhoneParts } = await import("../src/ui/stand-ins");
+    const world = await screenWorld({});
+    const screen = clientScreen();
+    const settings = createElement(Settings);
+    await (async () => {
+      await screen.render(world.wrap(settings));
+      const html = screen.html();
+      const hrefs = [...html.matchAll(/href="([^"]+)"/gu)].map((match) => match[1]);
+      expect(hrefs).toEqual([
+        "/people",
+        "/schedules",
+        "/site",
+        "/backup",
+        "/updates",
+        "/link",
+        "/status",
+        "/setup",
+      ]);
+      expect(textOf(html)).toContain("Schedules Arm, disarm or switch mode at times you set.");
+
+      const parts = standInPhoneParts(world.client);
+      await screen.render(world.wrap(createElement(PhoneProvider, { parts, children: settings })));
+      expect(screen.html()).toContain('href="/this-phone"');
+      expect(screen.html()).not.toContain('href="/restore"');
+
+      const backupKey = Promise.withResolvers<boolean>();
+      await screen.render(
+        world.wrap(
+          createElement(PhoneProvider, {
+            parts: { ...parts, holdsBackupKey: () => backupKey.promise },
+            children: settings,
+          }),
+        ),
+      );
+      expect(screen.html()).not.toContain('href="/restore"');
+      await screenAct(() => {
+        backupKey.resolve(true);
+      });
+      expect(screen.html()).toContain('href="/restore"');
+    })().finally(screen.close);
   });
 });
 

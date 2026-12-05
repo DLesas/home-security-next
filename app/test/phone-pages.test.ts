@@ -200,11 +200,32 @@ describe("linking this phone (m3-design.md section 3)", () => {
       view,
     );
 
-  test("the first page: its title and the two ways in", async () => {
-    const text = textOf(await gate({ kind: "start" }));
-    expect(text).toContain("Link this phone");
-    expect(text).toContain("Scan the code");
-    expect(text).toContain("Type the code");
+  test("each linking choice opens its input and the camera can fall back to typing", async () => {
+    const world = await screenWorld({ connection: { kind: "notLinked" } });
+    const screen = clientScreen();
+    const ask = mock(() => Promise.resolve({ state: "denied", canAskAgain: false } as const));
+    const camera = { ...scanner(true), ask };
+    await (async () => {
+      await screen.render(world.wrap(onPhone(createElement(link.PhoneLinkGate, { key: "typed" }))));
+      expect(textOf(screen.html())).toContain("Link this phone");
+      expect(await screen.press("Type the code")).toBe(true);
+      expect(screen.html()).toMatch(/<input[^>]*aria-label="Code or link address"/u);
+
+      await screen.render(
+        world.wrap(
+          onPhone(createElement(link.PhoneLinkGate, { key: "scan" }), { scanner: camera }),
+        ),
+      );
+      expect(await screen.press("Scan the code")).toBe(true);
+      expect(textOf(screen.html())).toContain("Allow the camera");
+      expect(screen.html()).not.toContain('aria-label="Code or link address"');
+      expect(ask).not.toHaveBeenCalled();
+      expect(await screen.press("Allow the camera")).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(textOf(screen.html())).toContain("Without the camera, this phone cannot scan a code.");
+      expect(await screen.press("Type the code instead")).toBe(true);
+      expect(screen.html()).toMatch(/<input[^>]*aria-label="Code or link address"/u);
+    })().finally(screen.close);
   });
 
   test("the typed code or link address, with its action under it", async () => {
@@ -610,7 +631,9 @@ describe("starting Bluetooth on a mounted phone page", () => {
       | { device: number }
       | { initialCode: NonNullable<Parameters<typeof PairPage>[0]["initialCode"]> },
   ) {
-    spyOn(AppState, "addEventListener").mockReturnValue({ remove: () => undefined });
+    const appState = spyOn(AppState, "addEventListener").mockReturnValue({
+      remove: () => undefined,
+    });
     const world = await screenWorld({});
     const hub: PhoneHub = { client: world.client, forward, onNewEvent: () => () => undefined };
     const element =
@@ -618,7 +641,7 @@ describe("starting Bluetooth on a mounted phone page", () => {
         ? createElement(UpdatePage, { hub, ...props })
         : createElement(PairPage, { hub, ...props });
     const view = await mount(world.wrap(element), () => Promise.resolve("on"));
-    return { view, live: world.client.live };
+    return { view, live: world.client.live, appState };
   }
 
   test("ready Bluetooth enters without rendering the explainer", async () => {
@@ -787,6 +810,33 @@ describe("starting Bluetooth on a mounted phone page", () => {
       progress[1]?.(620, 620);
     });
     expect(textOf(view.html())).toContain("62%, about 10 seconds left");
+  });
+
+  test("backgrounding an active pairing search cancels it and shows recovery steps", async () => {
+    const code = makePairingCode(1n) ?? expect.unreachable();
+    const pending =
+      Promise.withResolvers<Awaited<ReturnType<typeof pairDevice.findPairingBoards>>>();
+    const search = spyOn(pairDevice, "findPairingBoards").mockReturnValue(pending.promise);
+    const { view, appState } = await mountRoute(
+      () => Promise.resolve({ ok: false, local: "offline" }),
+      { initialCode: { code, chipId: new Uint8Array(6) } },
+    );
+    expect(search).toHaveBeenCalledTimes(1);
+    const signal = search.mock.calls[0]?.[2] ?? expect.unreachable();
+    expect(signal.aborted).toBe(false);
+    const receive = appState.mock.calls.at(-1)?.[1] ?? expect.unreachable();
+    await screenAct(() => {
+      receive("background");
+    });
+    expect(signal.aborted).toBe(true);
+
+    const recovery =
+      "Adding stopped because the app was closed or left the screen. Check Devices. To start again, hold the button under the cover for about 5 seconds until the light shows.";
+    expect(textOf(view.html())).toContain(recovery);
+    await screenAct(() => {
+      pending.resolve({ ok: false, fault: "lost" });
+    });
+    expect(textOf(view.html())).toContain(recovery);
   });
 
   test("the pairing page replaces its timed-out result when the live device is heard", async () => {

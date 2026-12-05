@@ -1,0 +1,693 @@
+{
+  "cases": [
+    {
+      "name": "hub outage uses arrival time",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 0,
+          "atMs": 0,
+          "clockOk": false,
+          "kind": "hub_unreachable",
+          "category": "hub",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Home hub cannot be reached",
+      "body": "No contact since about 10. Alerts from home will not reach this phone until it is back. It may be the home's internet or the hub itself."
+    },
+    {
+      "name": "hub reachable again",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 0,
+          "atMs": 0,
+          "clockOk": false,
+          "kind": "hub_back",
+          "category": "hub",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Home hub is back",
+      "body": "In contact again. Alerts reach this phone as usual. Anything that happened meanwhile follows, marked late."
+    },
+    {
+      "name": "test alert names the home",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "push_test",
+          "category": "hub",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": "Cottage",
+      "receivedAtMs": 180010,
+      "title": "Test alert",
+      "body": "Cottage. Your phone received the test alert."
+    },
+    {
+      "name": "missed opening: known window",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "door_changes_missed",
+          "category": "stateUnexpected",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true,
+        "detail": {
+          "windowStartMs": 42,
+          "windowEndMs": 65
+        }
+      },
+      "home": "Cottage",
+      "receivedAtMs": 180010,
+      "title": "A door or cover not as expected",
+      "body": "Cottage. Front door was opened while armed. The hub missed it, between 42 and 65."
+    },
+    {
+      "name": "missed opening: no window",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "door_changes_missed",
+          "category": "stateUnexpected",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "A door or cover not as expected",
+      "body": "Front door was opened while armed. The hub missed it."
+    },
+    {
+      "name": "missed opening: reversed window",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "door_changes_missed",
+          "category": "stateUnexpected",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true,
+        "detail": {
+          "windowStartMs": 65,
+          "windowEndMs": 42
+        }
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "A door or cover not as expected",
+      "body": "Front door was opened while armed. The hub missed it."
+    },
+    {
+      "name": "missed opening: delayed without a window",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "door_changes_missed",
+          "category": "stateUnexpected",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": true,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "A door or cover not as expected",
+      "body": "Front door was opened while armed. The hub missed it. (delivered late)"
+    },
+    {
+      "name": "disarm offer",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "presence_offer_disarm",
+          "category": "armDisarm",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": ["disarm"],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Disarm",
+      "body": "Open the app or disarm your sensors."
+    },
+    {
+      "name": "arm away offer",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "presence_offer_away",
+          "category": "armDisarm",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": ["armAway"],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Arm away",
+      "body": "Open Home to arm away."
+    },
+    {
+      "name": "hub update offer",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "update_offered",
+          "category": "updates",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Hub update",
+      "body": "A hub update is available."
+    },
+    {
+      "name": "device release offer",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "firmware_release_offered",
+          "category": "updates",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Device update",
+      "body": "A device update is available."
+    },
+    {
+      "name": "device update refusal",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "firmware_refused",
+          "category": "updates",
+          "critical": false,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Hall sensor"
+        },
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Update refused",
+      "body": "Hall sensor did not accept the update."
+    },
+    {
+      "name": "device update rollback",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "firmware_rolled_back",
+          "category": "updates",
+          "critical": false,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Hall sensor"
+        },
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Update undone",
+      "body": "Hall sensor returned to its previous software."
+    },
+    {
+      "name": "armed device update reminder",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "firmware_reminder",
+          "category": "updates",
+          "critical": false,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Hall sensor"
+        },
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Device update",
+      "body": "An armed sensor is waiting for its update."
+    },
+    {
+      "name": "rollout paused",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "rollout_paused",
+          "category": "updates",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Updates paused",
+      "body": "Device updates paused."
+    },
+    {
+      "name": "commit failed",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "commit_failed",
+          "category": "disk",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Hub storage",
+      "body": "The hub could not save a change."
+    },
+    {
+      "name": "history shortened",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "history_shortened",
+          "category": "disk",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Hub storage",
+      "body": "The hub shortened its history to make space."
+    },
+    {
+      "name": "firmware store damaged",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "firmware_store_damaged",
+          "category": "hub",
+          "critical": true,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Device updates",
+      "body": "The hub could not read a stored device update."
+    },
+    {
+      "name": "countdown uses event time and leaves name tokens alone",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "countdown_started",
+          "category": "countdown",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Door {{time}}"
+        },
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Countdown",
+      "body": "Door {{time}} opened at 30."
+    },
+    {
+      "name": "countdown alias falls back to a door",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "countdown",
+          "category": "countdown",
+          "critical": true,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Countdown",
+      "body": "A door opened at 30."
+    },
+    {
+      "name": "delayed alarm uses the end time before the opening time",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "alarm",
+          "category": "alarm",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": true,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true,
+        "detail": {
+          "endedAtMs": 42,
+          "openedAtMs": 10
+        }
+      },
+      "home": "Cottage",
+      "receivedAtMs": 180010,
+      "title": "Alarm",
+      "body": "Cottage. Alarm at Front door at 42. Delayed: happened at 42."
+    },
+    {
+      "name": "late siren report uses the opening time",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "late_report_sirens",
+          "category": "alarm",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true,
+        "detail": {
+          "openedAtMs": 10
+        }
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Alarm",
+      "body": "Alarm at Front door at 10."
+    },
+    {
+      "name": "late notification falls back to event time",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "late_report_notification",
+          "category": "alarm",
+          "critical": true,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": true,
+        "names": {
+          "device": "Front door"
+        },
+        "actions": [],
+        "armed": true
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Alarm",
+      "body": "Alarm at Front door at 30. Delayed: happened at 30."
+    },
+    {
+      "name": "history decision with a device",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "battery_low",
+          "category": "batteryLow",
+          "critical": false,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Hall sensor"
+        },
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Low batteries",
+      "body": "Battery low: Hall sensor."
+    },
+    {
+      "name": "history event without a device",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "restore_waiting",
+          "category": "hub",
+          "critical": true,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "The hub itself",
+      "body": "A restore is waiting but could not be put in place. The hub is still running on what it had before, and will try again the next time it starts."
+    },
+    {
+      "name": "unknown kind",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "new_kind",
+          "category": "alarm",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 180010,
+      "title": "Home",
+      "body": "Something happened at home. Open the app to see it."
+    }
+  ]
+}

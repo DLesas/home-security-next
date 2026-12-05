@@ -33,10 +33,11 @@
  * restore's read and rebuild (it waits for a phone's key over Noise on the apps' listener).
  */
 import { retryHostedTiming, type TimingMiss } from "../world/hosted-timing.ts";
-import { shortTempFolder } from "../world/temp-folder.ts";
+import { shortTempBase, shortTempFolder } from "../world/temp-folder.ts";
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { availableParallelism, cpus } from "node:os";
+import { availableParallelism, cpus, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   Direction,
@@ -113,10 +114,12 @@ const START_TIMEOUT_MS = 20_000;
 const POLL_MS = 10;
 
 const folders: string[] = [];
-afterAll(async () => {
+/** Stops the benchmark's children and removes its data before another run seeds fixtures. */
+async function cleanUp(): Promise<void> {
   await endProcesses();
-  for (const f of folders) rmSync(f, { recursive: true, force: true });
-});
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+}
+afterAll(cleanUp);
 
 const store = (dataDir: string) =>
   openStore({
@@ -611,9 +614,14 @@ describe("door reports while the hub writes whole files (section 3, the loop's t
     };
   }
 
-  test(
-    "a backup and two exports run in pieces: the reports are taken between them, every one recorded",
-    () => retryHostedTiming(runDoorReportAttempt),
-    180_000,
-  );
+  test("a backup and two exports run in pieces: the reports are taken between them, every one recorded", async () => {
+    // Concurrent copies share the fixture volume. Queue only this disk benchmark, before timing.
+    const base = shortTempBase(process.platform, process.env.TMPDIR, tmpdir());
+    const user = process.getuid?.() ?? "windows";
+    // Retain the empty lock file so all contenders lock the same file even across processes.
+    using slot = new Database(join(base, `hsn-loop-limit-${user}.sqlite`));
+    slot.run("PRAGMA busy_timeout = 60000");
+    slot.run("BEGIN IMMEDIATE");
+    await retryHostedTiming(runDoorReportAttempt).finally(cleanUp);
+  }, 180_000);
 });

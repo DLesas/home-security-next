@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /** The fresh public corpus. Only test names and indexes reach the JUnit reporter. */
-private object Corpus {
+internal object Corpus {
   private val json = JsonSlurper()
   private val vectors = load("push.vectors")
   val good = rows("seal")
@@ -15,7 +15,7 @@ private object Corpus {
   val categories =
     good.map { (((it["content"] as Fields)["n"] as Fields)["category"] as String) }.toSet()
 
-  /** Reads one generated vector file or app dictionary supplied by the Gradle task. */
+  /** Reads a test fixture or app dictionary supplied by the Gradle task. */
   fun load(property: String) = json.parse(File(System.getProperty(property))) as Fields
 
   /** Reads rows by corpus name, keeping public keys out of assertion messages. */
@@ -89,8 +89,6 @@ class PushRulesTest {
   private val alarm = Corpus.goodAt(1)
   private val unreachable = Corpus.goodAt(5)
   private val back = Corpus.goodAt(6)
-  private val words =
-    AlertWords(Corpus.load("push.common"), Corpus.load("push.words")) { it.toString() }
 
   /** The service itself can still open a previously sealed alert while a new key is staged. */
   @Test
@@ -211,53 +209,5 @@ class PushRulesTest {
     check(display(alarm.copy(device = 999), false, false, null)?.cancel != tag)
     check(display(alarm.copy(hub = "other"), false, false, null)?.cancel != tag)
     check(display(countdown, false, false, null)?.cancel == null)
-  }
-
-  /** A delayed alert includes its actual event time, after the home-specific body. */
-  @Test
-  fun wording() {
-    check(
-      words.text(countdown, null, 0) ==
-        ("Countdown" to "${countdown.names["device"]} opened at ${countdown.time}.")
-    )
-    val late = words.text(alarm.copy(detail = mapOf("endedAtMs" to 42)), "Cottage", 70).second
-    check(late.startsWith("Cottage. ") && late.endsWith("Delayed: happened at 42."))
-    check(!words.text(countdown.copy(delayed = false), null, 0).second.contains("Delayed"))
-    check(words.text(unreachable, null, 180010).second.contains("since about 10."))
-    check(words.text(back, null, 0).first == "Home hub is back")
-    check(
-      words
-        .text(alarm.copy(kind = "new_kind"), null, 0)
-        .second
-        .startsWith("Something happened at home.")
-    )
-  }
-
-  /** A missed opening uses both formatted bounds, or the same wording without a time. */
-  @Test
-  fun missedOpeningWording() {
-    val missed =
-      countdown.copy(
-        kind = "door_changes_missed",
-        category = "stateUnexpected",
-        names = mapOf("device" to "Front door"),
-        detail = emptyMap<String, Any>(),
-        delayed = false,
-      )
-    check(
-      words.text(missed, null, 0) ==
-        ("A door or cover not as expected" to "Front door was opened while armed. The hub missed it.")
-    )
-    val window = missed.copy(detail = mapOf("windowStartMs" to 42, "windowEndMs" to 65))
-    check(
-      words.text(window, "Cottage", 0).second ==
-        "Cottage. Front door was opened while armed. The hub missed it, between 42 and 65."
-    )
-    val reversed = missed.copy(detail = mapOf("windowStartMs" to 65, "windowEndMs" to 42))
-    check(words.text(reversed, null, 0) == words.text(missed, null, 0))
-    check(
-      words.text(missed.copy(delayed = true), null, 0).second ==
-        "Front door was opened while armed. The hub missed it. (delivered late)"
-    )
   }
 }

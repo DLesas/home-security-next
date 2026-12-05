@@ -7,7 +7,7 @@
  * missing `hub.addresses`, `appsPort`, `relay`, `push`, `backupKeyEpoch` and `happenedAtMs`), it
  * makes a change and receives the change's event, and `hub.info` names the addresses it keeps.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { hubInfoV2, parseConsoleFragment } from "@hsn/protocol/app";
 import { createHubClient, type HubClient } from "../src/hub/client";
 import {
@@ -28,6 +28,7 @@ import {
   connectFrom,
   homeAddress,
   type RealHub,
+  realHubPhoneTimers,
   startRealHub,
   stopAllHubs,
 } from "./support/real-hub";
@@ -85,29 +86,44 @@ async function qrCode(name: string): Promise<PhoneLinkSecret> {
 
 describe("a phone at version 2 against the real hub", () => {
   let phone: PhoneClient;
+  let nextPerson = 0;
 
-  test("links, agrees version 2, and keeps its session past the snapshot", async () => {
-    expect(PHONE_PROTO).toEqual([2, 2]);
+  // Every case can run with a freshly linked phone, including when selected by name.
+  beforeEach(async () => {
     phone = startPhoneClient({
       items: memorySecureItems(),
       makeSocket: bunSocket,
       finder: NO_FINDER,
-      timers: realTimers,
+      timers: realHubPhoneTimers,
       app: "0.1.0",
       proto: PHONE_PROTO,
       keys: phoneKeys,
     });
     phone.client.start();
-    await phone.client.link(await qrCode("Pat"), "qr", { name: "Pat's phone", kind: "phone" });
-    expect(phone.client.local.getState().link.kind).toBe("linked");
-    expect(await until(() => phone.client.live.getState().connection.kind === "open")).toBe(true);
-    // Still open a moment later: the snapshot was taken (before, a strict client closed here).
-    await Bun.sleep(300);
+    await phone.client.link(await qrCode(`Resident ${++nextPerson}`), "qr", {
+      name: "Phone",
+      kind: "phone",
+    });
+    expect(phone.client.local.getState().link).toMatchObject({ kind: "linked" });
+    expect(
+      await until(() => {
+        const live = phone.client.live.getState();
+        return live.connection.kind === "open" && live.rev !== null;
+      }),
+    ).toBe(true);
+  }, 30_000);
+
+  afterEach(() => {
+    phone.client.stop();
+  });
+
+  test("links, agrees version 2, and keeps its session past the snapshot", () => {
+    expect(PHONE_PROTO).toEqual([2, 2]);
     const live = phone.client.live.getState();
     expect(live.connection.kind).toBe("open");
     expect(live.rev).not.toBeNull();
     expect(live.session?.kind).toBe("phone");
-  }, 30_000);
+  });
 
   test("hub.info names the home addresses and the apps' port, as version 2 has it", async () => {
     const info = await phone.client.request("hub.info", {});
