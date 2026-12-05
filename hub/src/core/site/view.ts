@@ -19,6 +19,8 @@ import { PACKAGE_SETTINGS_FIELDS, type SensorSettings } from "../model/settings.
 import type { HubState } from "../model/state.ts";
 import { type Mono, monoAfterMs } from "../model/time.ts";
 
+export { HUB_NETWORK_CHANGED, hostNetworkShown } from "./host-wifi.ts";
+
 export {
   reportedWifi,
   siteWifiVersion,

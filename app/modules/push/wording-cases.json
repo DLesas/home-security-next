@@ -319,6 +319,31 @@
       "body": "Hall siren could not join the Wi-Fi network with the new details and is still using the old ones. Check the name and the password."
     },
     {
+      "name": "hub computer moved to another Wi-Fi network",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "hub_network_changed",
+          "category": "hub",
+          "critical": false,
+          "device": null,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {},
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 30,
+      "title": "The hub computer changed Wi-Fi network",
+      "body": "The hub computer is now on another Wi-Fi network than your devices use. If you have a new router, set the new Wi-Fi so your sirens can join it."
+    },
+    {
       "name": "device update refusal",
       "content": {
         "v": 1,

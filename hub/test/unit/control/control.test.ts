@@ -7,7 +7,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { ok } from "neverthrow";
 import { answerError, answerOk } from "../../../src/core/control/view.ts";
-import { route, REDACTED, recordedArgs } from "../../../src/core/control/translate.ts";
+import { route, recordedArgs } from "../../../src/core/control/translate.ts";
+import { recordJson as appRecordJson } from "../../../src/core/app/history.ts";
+import { recordJson as controlRecordJson } from "../../../src/shell/control/records.ts";
 import { type ControlSources, VIEW_SOURCES } from "../../../src/core/control/sources.ts";
 import { OUTCOME_OK, OUTCOME_SHELL } from "../../../src/core/control/handle.ts";
 import type { ControlCommand } from "../../../src/core/model/control.ts";
@@ -552,13 +554,36 @@ describe("one answer per command, recorded (AL8)", () => {
     expect(durabilities).toEqual(["routine", "routine"]);
   });
 
-  test("the Wi-Fi password never reaches the record", () => {
-    const command: ControlCommand = { kind: "siteWifi", name: "home", password: "hunter2-secret" };
-    expect(recordedArgs(command)).toBe(`{"name":"home","password":"${REDACTED}"}`);
+  test("neither Wi-Fi field reaches the audit record, including when the command is refused", () => {
+    const command: ControlCommand = {
+      kind: "siteWifi",
+      name: "test-network",
+      password: "test-password-1",
+    };
+    const redacted = '{"name":"(not recorded)","password":"(not recorded)"}';
+    expect(recordedArgs(command)).toBe(redacted);
     const hub = hubWith();
-    const { effects } = hub.command({ kind: "siteWifi", name: "home", password: "p".repeat(65) });
-    expect(commandRows(effects)[0]?.args.includes("ppp")).toBe(false);
+    const { effects } = hub.command({ ...command, password: "p".repeat(65) });
+    expect(commandRows(effects)[0]?.args).toBe(redacted);
     noteValue(effects);
+  });
+
+  test("existing site Wi-Fi command records are redacted in control and app history", () => {
+    const { effects } = hubWith().command({
+      kind: "siteWifi",
+      name: "test-network",
+      password: "p".repeat(65),
+    });
+    const row = commandRows(effects)[0];
+    expect(row).toBeDefined();
+    if (row === undefined) return;
+    const legacy = {
+      kind: "command",
+      row: { ...row, args: '{"name":"test-network","password":"(not recorded)"}' },
+    } as const;
+    const redacted = '{"name":"(not recorded)","password":"(not recorded)"}';
+    for (const record of [appRecordJson(legacy), controlRecordJson(legacy)])
+      expect(record.kind === "command" && record.row.args).toBe(redacted);
   });
 
   test("hsn log is recorded, and not answered by the core", () => {

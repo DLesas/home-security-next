@@ -12,7 +12,21 @@ import type { CoreFault } from "../model/errors.ts";
 import type { Context } from "../model/handler.ts";
 import type { DeviceId, Seq } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
+import type { CommandRow } from "../model/rows.ts";
 import type { Durability } from "../model/store.ts";
+
+const PRIVATE_WIFI_VALUE = "(not recorded)";
+
+/** The command's audit arguments, with neither value taken from the request. */
+export const SITE_WIFI_AUDIT_ARGS = JSON.stringify({
+  name: PRIVATE_WIFI_VALUE,
+  password: PRIVATE_WIFI_VALUE,
+});
+
+/** Masks Wi-Fi arguments in history that predates the write-time redaction. */
+export function visibleCommandRow(row: CommandRow): CommandRow {
+  return { ...row, args: row.kind === "siteWifi" ? SITE_WIFI_AUDIT_ARGS : row.args };
+}
 
 /** A record for audit, with its durability (section 5). */
 export function recordMessage(durability: Durability, record: AuditRecord): Internal {

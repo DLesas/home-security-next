@@ -30,10 +30,20 @@ import {
   invokingUser,
   isRoot,
   lookupAccount,
+  runWindowsElevated,
   unixPlatform,
 } from "./elevated.ts";
-import { HELPER_ARGUMENT, helperFiles, pageHelper, runHelper } from "./file-helper.ts";
-import { type CliIo, runCli } from "./main.ts";
+import { HELPER_ARGUMENT, helperFiles, pageHelper, runHelper, selfCommand } from "./file-helper.ts";
+import { runHostTool } from "../src/shell/host-wifi/index.ts";
+import { err } from "neverthrow";
+import { type Globals, parseArgs } from "./args.ts";
+import {
+  confirmHostWifi,
+  ELEVATED_WIFI_ARGUMENT,
+  hostWifiCommand,
+  type SiteWifiCommand,
+} from "./host-wifi.ts";
+import { type CliIo, guardedIo, runCli } from "./main.ts";
 import { type NamedFiles, rootFiles } from "./named-files.ts";
 import { rootPlan } from "./root-plan.ts";
 import { HUB_SERVICE_SID } from "../src/shell/safe/control-socket-peer.ts";
@@ -52,13 +62,84 @@ const fail = (line: string, code: number): number => {
   return code;
 };
 
-async function main(argv: readonly string[]): Promise<number> {
-  if (argv[0] === HELPER_ARGUMENT) return runHelper(argv.slice(1));
+/** Reads one answer, treating a closed input stream as the default answer. */
+function askOnTerminal(question: string): Promise<string> {
+  process.stdout.write(question);
+  const input = process.stdin;
+  if (input.readableEnded) return Promise.resolve("");
+  return new Promise((resolve) => {
+    /** Default to no if the input closes without a line. */
+    const ended = (): void => {
+      input.off("data", answered);
+      resolve("");
+    };
+    /** Accept just the first line supplied to the prompt. */
+    const answered = (data: Buffer): void => {
+      input.off("end", ended);
+      input.pause();
+      resolve(data.toString().split(/\r?\n/u)[0] ?? "");
+    };
+    input.once("end", ended);
+    input.once("data", answered);
+  });
+}
+
+/** Recreates only the confirmed Wi-Fi command and its explicitly supplied hub options. */
+function elevateWifi(globals: Globals, fingerprint: string) {
+  const [executable, ...script] = selfCommand();
+  if (executable === undefined) return Promise.resolve(err("elevationUnavailable" as const));
+  return runWindowsElevated(executable, [
+    ...script,
+    ELEVATED_WIFI_ARGUMENT,
+    fingerprint,
+    "site",
+    "wifi",
+    "--from-this-computer",
+    "--yes",
+    ...(globals.data === undefined ? [] : ["--data", globals.data]),
+    ...(globals.socket === undefined ? [] : ["--socket", globals.socket]),
+    ...(globals.timeoutS === undefined ? [] : ["--timeout", String(globals.timeoutS)]),
+  ]);
+}
+
+/** Wires the CLI to the terminal, OS privileges and hub account. */
+async function main(words: readonly string[]): Promise<number> {
+  if (words[0] === HELPER_ARGUMENT) return runHelper(words.slice(1));
+  const elevation = process.platform === "win32" ? processElevation() : undefined;
+  const continued = words[0] === ELEVATED_WIFI_ARGUMENT;
+  const argv = continued ? words.slice(2) : words;
+  const parsed = parseArgs(argv, Date.now());
+  const confirmedWifi = continued ? words[1] : undefined;
+  if (
+    continued &&
+    (elevation?.kind !== "elevated" ||
+      confirmedWifi === undefined ||
+      !/^[0-9a-f]{64}$/u.test(confirmedWifi) ||
+      parsed.isErr() ||
+      parsed.value.kind !== "siteWifiFromComputer" ||
+      !parsed.value.yes)
+  )
+    return fail("hsn: the elevated Wi-Fi command could not be confirmed", EXIT_NO_DROP);
   const platform = unixPlatform(process.platform);
   let env: Readonly<Record<string, string | undefined>> = process.env;
   let files: NamedFiles | undefined;
   let openConsole: CliIo["openConsole"];
-  const windowsStrict = process.platform === "win32" && isStrict(processElevation());
+  const terminal = {
+    out: (line) => {
+      process.stdout.write(`${line}\n`);
+    },
+    err: (line) => {
+      process.stderr.write(`${line}\n`);
+    },
+    stdin: () => Bun.stdin.text(),
+    nowMs: () => Date.now(),
+    onInterrupt: (end) => {
+      process.once("SIGINT", end);
+    },
+    ask: askOnTerminal,
+  } satisfies Omit<CliIo, "env">;
+  let preparedWifi: SiteWifiCommand | undefined;
+  const windowsStrict = elevation !== undefined && isStrict(elevation);
   if (windowsStrict) {
     env = windowsElevatedEnv(process.env);
     process.chdir("C:\\");
@@ -84,37 +165,44 @@ async function main(argv: readonly string[]): Promise<number> {
     if (need.kind === "page" && person !== undefined) openConsole = pageHelper(person, process.env);
     const account = lookupAccount(HUB_ACCOUNTS[platform]);
     if (account.isErr()) return fail(`hsn: ${account.error}: is the hub installed?`, EXIT_NO_DROP);
+    if (parsed.isOk() && parsed.value.kind === "siteWifiFromComputer") {
+      // NetworkManager may require root. On a Mac, the approval belongs to the invoking
+      // user's login keychain. The tool runs as that user in the invoking session.
+      const hostTool: CliIo["hostTool"] =
+        platform === "darwin" && person !== undefined
+          ? (argv, timeout) => runHostTool(argv, timeout, { uid: person.uid, gid: person.gid })
+          : runHostTool;
+      const io = guardedIo({ ...terminal, env, hostTool });
+      const network = await confirmHostWifi(io, parsed.value.yes);
+      if (network.isErr()) return network.error;
+      const prepared = await hostWifiCommand(network.value, io);
+      if (prepared.isErr()) return prepared.error;
+      // Only this process holds the credential through the drop, before opening the hub socket.
+      preparedWifi = prepared.value;
+    }
     const dropped = dropTo(account.value, platform);
     if (dropped.isErr()) return fail(`hsn: ${dropped.error}`, EXIT_NO_DROP);
   }
-  return runCli(argv, {
-    out: (line) => {
-      process.stdout.write(`${line}\n`);
+  return runCli(
+    argv,
+    {
+      ...terminal,
+      env,
+      ...(files === undefined ? {} : { files }),
+      ...(openConsole === undefined ? {} : { openConsole }),
+      // Windows: the socket must be served by the hub's service account (section 9).
+      hubAccount: HUB_SERVICE_SID,
+      windowsStrict,
+      ...(confirmedWifi === undefined ? {} : { confirmedWifi }),
+      ...(elevation?.kind === "notElevated" ? { elevateWifi } : {}),
+      ...(elevation?.kind === "cannotTell"
+        ? {
+            elevateWifi: () => Promise.resolve(err("elevationUnavailable" as const)),
+          }
+        : {}),
     },
-    err: (line) => {
-      process.stderr.write(`${line}\n`);
-    },
-    env,
-    stdin: () => Bun.stdin.text(),
-    nowMs: () => Date.now(),
-    onInterrupt: (end) => {
-      process.once("SIGINT", end);
-    },
-    ask: (question) => {
-      process.stdout.write(question);
-      return new Promise((resolve) => {
-        process.stdin.once("data", (data) => {
-          process.stdin.pause();
-          resolve(data.toString());
-        });
-      });
-    },
-    ...(files === undefined ? {} : { files }),
-    ...(openConsole === undefined ? {} : { openConsole }),
-    // Windows: the socket must be served by the hub's service account (section 9).
-    hubAccount: HUB_SERVICE_SID,
-    windowsStrict,
-  });
+    preparedWifi,
+  );
 }
 
 process.exitCode = await main(process.argv.slice(2));

@@ -8,6 +8,7 @@ import { type BootId, bootId, type DeviceId } from "../model/ids.ts";
 import type { SiteRow } from "../model/rows.ts";
 import { type Mono, mono } from "../model/time.ts";
 import type { TimerOf } from "../model/timers.ts";
+import { EMPTY_HOST_WIFI, type HostWifiWatch } from "./host-wifi.ts";
 import type { WifiReport } from "./wifi.ts";
 
 /** One sensor's part in the latest move (section 8; `sensor_config.move_confirmed`, `move_followed`). */
@@ -36,6 +37,7 @@ export interface SiteSlice {
   readonly wifiReports: ReadonlyMap<DeviceId, WifiReport>;
   /** Devices that have confirmed the current version in this run. */
   readonly wifiConfirmed: ReadonlySet<DeviceId>;
+  readonly hostWifi: HostWifiWatch;
   readonly sensors: ReadonlyMap<DeviceId, SensorPart>;
   /** Sirens by id, true once followed in the current move. */
   readonly sirens: ReadonlyMap<DeviceId, boolean>;
@@ -84,6 +86,7 @@ export const EMPTY_SITE_SLICE: SiteSlice = {
   },
   wifiReports: new Map(),
   wifiConfirmed: new Set(),
+  hostWifi: EMPTY_HOST_WIFI,
   sensors: new Map(),
   sirens: new Map(),
   leftBehind: new Set(),

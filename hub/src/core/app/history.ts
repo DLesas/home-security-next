@@ -11,6 +11,7 @@
  */
 import { Role, toHex } from "@hsn/protocol";
 import type { HistoryRow } from "@hsn/protocol/app";
+import { visibleCommandRow } from "../util/records.ts";
 import type { AuditRecord } from "../model/audit.ts";
 import type { RecordJson } from "../model/control.ts";
 import type { HistoryFilter } from "../model/effects.ts";
@@ -110,7 +111,7 @@ export function recordJson(record: AuditRecord): RecordJson {
     case "hubEvent":
       return { kind: "hubEvent", row: { ...record.row } };
     case "command":
-      return { kind: "command", row: { ...record.row } };
+      return { kind: "command", row: visibleCommandRow(record.row) };
     case "reject":
       return { kind: "reject", row: { ...record.row, sample: toHex(record.row.sample) } };
     case "notification":

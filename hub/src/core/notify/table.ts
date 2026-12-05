@@ -13,7 +13,7 @@ import type { NotificationCategory, OptionalCategory } from "@hsn/protocol/app";
 import type { DecisionKind } from "../model/decisions.ts";
 import { type DeviceId, deviceId, type PersonId, personId } from "../model/ids.ts";
 import { NO_CONTACT_REASON, ROLLED_BACK_REASON } from "../model/rows.ts";
-import { WIFI_NOT_JOINED } from "../site/view.ts";
+import { HUB_NETWORK_CHANGED, WIFI_NOT_JOINED } from "../site/view.ts";
 
 /** What the table makes of one record. */
 export interface Classified {
@@ -184,6 +184,7 @@ export function classifyDecision(
  */
 export function classifyHubEvent(code: string): Classified | undefined {
   switch (code) {
+    case HUB_NETWORK_CHANGED:
     case WIFI_NOT_JOINED:
       return { ...row("hub", false), toManageSystem: true };
     case "commit_failed":

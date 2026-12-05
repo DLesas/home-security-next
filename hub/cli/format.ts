@@ -115,6 +115,30 @@ function activity(
   return a.secondsLeft === null ? a.kind : `${a.kind} (${a.secondsLeft} s left)`;
 }
 
+/** Shows local network status and the migration command only for a named mismatch. */
+function thisComputerLines(
+  result: Extract<CommandResult, { kind: "siteShow" }>,
+): readonly string[] {
+  const network = result.thisComputer;
+  switch (network?.kind) {
+    case "wifi": {
+      const lines = [`THIS COMPUTER  Wi-Fi "${printable(network.name)}"`];
+      const site = result.site.wifiName;
+      if (site !== null && site !== network.name)
+        lines.push(
+          `The site's Wi-Fi is "${printable(site)}". Run hsn site wifi --from-this-computer to use this computer's network.`,
+        );
+      return lines;
+    }
+    case "cable":
+      return ["THIS COMPUTER  on a cable"];
+    case "none":
+      return ["THIS COMPUTER  not on a network"];
+    default:
+      return ["THIS COMPUTER  not known"];
+  }
+}
+
 /** The lines `hsn` prints for a command that worked. */
 export function formatResult(result: CommandResult): readonly string[] {
   switch (result.kind) {
@@ -258,6 +282,7 @@ export function formatResult(result: CommandResult): readonly string[] {
         `automatic stop: ${s.autoStopS} s`,
         `Wi-Fi: ${s.wifiName === null ? "not set" : printable(s.wifiName)}`,
         `powers: replies ${s.replyPowerDbm} dBm, sirens ${s.sirenPowerDbm} dBm`,
+        ...(result.kind === "siteShow" ? thisComputerLines(result) : []),
       ];
     }
     case "siteSurvey":

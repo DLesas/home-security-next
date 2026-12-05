@@ -6,6 +6,7 @@
  * record, since the shell flushes, reads and streams (section 3, "Reads never defeat the
  * batching").
  */
+import { hostNetworkShown } from "../site/view.ts";
 import { type AppOp, isVersion1Op } from "@hsn/protocol/app";
 import { m2OwnerOf, m3m4OwnerOf, OP_OWNERS } from "../model/ops.ts";
 import {
@@ -43,6 +44,7 @@ import {
 } from "../registry/view.ts";
 import { schedulesNaming } from "../schedules/view.ts";
 import { belonging, boardByLabel, usbBoards } from "../setup/view.ts";
+import { SITE_WIFI_AUDIT_ARGS } from "../util/records.ts";
 import { type ControlSources, WAITING_TEXT } from "./sources.ts";
 import type { ControlErrorCode } from "./view.ts";
 
@@ -328,7 +330,7 @@ export function route(
       const site = sources.site(view);
       return site === undefined
         ? refuse("failed", `the site's settings are ${WAITING_TEXT}`)
-        : answer({ kind: "siteShow", site });
+        : answer({ kind: "siteShow", site, thisComputer: hostNetworkShown(view) });
     }
     case "siteSurvey":
       return requested({ kind: "siteSurveyRequest", ...asked });
@@ -410,17 +412,9 @@ export function route(
   }
 }
 
-/** Placeholder for a secret in a command's record. */
-export const REDACTED = "(not recorded)";
-
-/**
- * A command's arguments as its record keeps them (`commands.args`, AL8): every field but the
- * kind, as JSON, with the Wi-Fi password left out.
- */
+/** A command's arguments as its record keeps them, with both Wi-Fi fields redacted (D151). */
 export function recordedArgs(command: ControlCommand): string {
-  const args =
-    command.kind === "siteWifi"
-      ? { ...without(command, "kind"), password: REDACTED }
-      : without(command, "kind");
-  return JSON.stringify(args);
+  return command.kind === "siteWifi"
+    ? SITE_WIFI_AUDIT_ARGS
+    : JSON.stringify(without(command, "kind"));
 }

@@ -27,6 +27,7 @@ export type TimerKey =
   | { readonly module: "site"; readonly kind: "moveStalled"; readonly sensor: DeviceId }
   /** The silence grace after a switch ends; the move is done for whoever has not followed (D115). */
   | { readonly module: "site"; readonly kind: "followGraceEnd" }
+  | { readonly module: "site"; readonly kind: "hostNetworkChanged" }
   /** A sensor's countdown ends (AL3). */
   | { readonly module: "alarm"; readonly kind: "countdownEnd"; readonly sensor: DeviceId }
   /** Every siren's time has passed: the alarm ends by itself (D67). */

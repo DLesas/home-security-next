@@ -26,6 +26,7 @@ export type Parsed =
       readonly command: ParsedControlCommand;
       readonly passwordFromStdin: boolean;
     }
+  | { readonly kind: "siteWifiFromComputer"; readonly globals: Globals; readonly yes: boolean }
   /** `hsn op <operation> -`: the body is read from standard input, then checked (section 6). */
   | { readonly kind: "opFromStdin"; readonly globals: Globals; readonly op: string }
   /** A command that carries a file: its own connection and flow (`files.ts`). */
@@ -333,19 +334,25 @@ function siteFields(
         "retention-event": ["retentionEventDays", (t) => integer(t, "retention-event")],
       }).map((f) => ({ kind: "siteSet", ...f }));
     case "wifi":
-      return options(rest, ["--name", "--password"], []).andThen(({ values, rest: extra }) =>
-        none(extra).andThen(() => {
-          const name = values["--name"];
-          const password = values["--password"];
-          if (name === undefined || password === undefined)
-            return usage("site wifi --name <name> --password <password|->");
-          return ok({
-            kind: "siteWifi",
-            name,
-            password,
-            passwordFromStdin: password === PASSWORD_FROM_STDIN,
-          });
-        }),
+      return options(rest, ["--name", "--password"], ["--from-this-computer", "--yes"]).andThen(
+        ({ values, flags, rest: extra }) =>
+          none(extra).andThen(() => {
+            const name = values["--name"];
+            const password = values["--password"];
+            if (flags.has("--from-this-computer"))
+              return name === undefined && password === undefined
+                ? ok({ kind: "siteWifiFromComputer", yes: flags.has("--yes") })
+                : usage("--from-this-computer cannot be combined with --name or --password");
+            if (flags.has("--yes")) return usage("--yes requires --from-this-computer");
+            if (name === undefined || password === undefined)
+              return usage("site wifi --name <name> --password <password|->");
+            return ok({
+              kind: "siteWifi",
+              name,
+              password,
+              passwordFromStdin: password === PASSWORD_FROM_STDIN,
+            });
+          }),
       );
     case "change": {
       const [first, ...more] = rest;
@@ -430,6 +437,8 @@ export function parseArgs(argv: readonly string[], nowMs: number): Result<Parsed
   if (firmware !== undefined)
     return firmware.map((command) => ({ kind: "firmware", globals, command }));
   return fields(new Words(words), nowMs).andThen(({ passwordFromStdin, ...raw }) => {
+    if (raw.kind === "siteWifiFromComputer")
+      return ok<Parsed, string>({ kind: "siteWifiFromComputer", globals, yes: raw.yes === true });
     if (raw.kind === "opFromStdin" && typeof raw.op === "string")
       return ok<Parsed, string>({ kind: "opFromStdin", globals, op: raw.op });
     return checkedCommand(raw).map((command): Parsed => ({

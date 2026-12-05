@@ -20,6 +20,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { makeCalendar } from "./calendar/calendar.ts";
 import { ADDRESS_CHECK_MS, homeAddresses, HUB_VERSION } from "./hub-facts.ts";
+import { readHostNetwork } from "./host-wifi/index.ts";
+import { hostNetworkPoll } from "./host-wifi/poll.ts";
 import { defaultRelayUrl, DEPLOYMENT } from "@hsn/deployment";
 import { x25519StaticKey } from "@hsn/protocol/app";
 import { REAL_TIMERS } from "./app/channel.ts";
@@ -597,8 +599,23 @@ export async function runHub(
   });
   if (listening.isErr()) say(`the app listeners could not open: ${listening.error.message}`);
   runTurn();
+  const pollNetwork = hostNetworkPoll(
+    readHostNetwork,
+    (network) => {
+      loop.enqueue({ kind: "hostNetwork", network });
+    },
+    (why) => {
+      say(`could not tell which network the hub computer is on: ${why}`);
+    },
+    () => performance.now(),
+    () => stopping,
+  );
+  // Real process tests use the existing test environment and never query the host.
+  const probeHost = process.env.NODE_ENV !== "test";
+  if (probeHost) void pollNetwork();
   let relayAddresses = homeAddresses().join(",");
   const addressCheck = setInterval(() => {
+    if (probeHost) void pollNetwork();
     holder.app?.addressesChanged((event) => {
       loop.enqueue(event);
     });

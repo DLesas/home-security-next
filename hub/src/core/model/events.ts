@@ -429,6 +429,17 @@ export type ClientRefusalReason =
   /** `LinkHello.find` named no token: counted per address, no token's tries. */
   | "unknownToken";
 
+/** A successful observation of the hub computer's network, shared by shell and core. */
+export type HostNetwork =
+  | {
+      readonly kind: "wifi";
+      readonly name: Uint8Array;
+      readonly band: "2.4" | "5" | "6" | "unknown";
+      readonly security: "personal" | "enterprise" | "open" | "unknown";
+    }
+  | { readonly kind: "cable" }
+  | { readonly kind: "none" };
+
 /**
  * Something the shell must report that is not a refused input (m2-design.md section 9): a closed
  * union, so each new code is a reviewed change. `audit` records each as a hub event of origin
@@ -645,6 +656,8 @@ export type HubEvent =
       readonly message: string;
       readonly detail: string | null;
     }
+  /** A change in the hub computer's last successfully observed network (D151). */
+  | { readonly kind: "hostNetwork"; readonly network: HostNetwork }
   /** The hub computer's time zone, at boot and when it changes (checked every hour ‡). */
   | { readonly kind: "timeZone"; readonly zone: string }
   /** A backup, export, update or restore file the shell finished. */

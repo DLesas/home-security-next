@@ -68,6 +68,7 @@ const INPUTS: Readonly<Record<HubEvent["kind"], HubEvent | string>> = {
     link: { name: "x", kind: "web" },
   },
   linkFailed: { kind: "linkFailed", token: RESTORE_TOKEN, reason: "badPsk", address: "10.0.0.9" },
+  hostNetwork: { kind: "hostNetwork", network: { kind: "none" } },
   hubFacts: { kind: "hubFacts", ...FACTS },
   timeZone: { kind: "timeZone", zone: "Europe/London" },
   fileReady: {

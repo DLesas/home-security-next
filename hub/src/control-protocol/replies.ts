@@ -258,7 +258,20 @@ export const commandResult = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("sirenSet"), name: deviceName, version: unsigned(8) }).readonly(),
   z.object({ kind: z.literal("gatewaySet"), name: deviceName, version: unsigned(8) }).readonly(),
   z.object({ kind: z.literal("sirenTest"), name: deviceName, seconds: unsigned(16) }).readonly(),
-  z.object({ kind: z.literal("siteShow"), site: siteShown }).readonly(),
+  z
+    .object({
+      kind: z.literal("siteShow"),
+      site: siteShown,
+      /** The network of the local hub computer, when successfully read. */
+      thisComputer: z
+        .discriminatedUnion("kind", [
+          z.object({ kind: z.literal("wifi"), name: z.string() }).readonly(),
+          z.object({ kind: z.literal("cable") }).readonly(),
+          z.object({ kind: z.literal("none") }).readonly(),
+        ])
+        .optional(),
+    })
+    .readonly(),
   z
     .object({
       kind: z.literal("siteSurvey"),

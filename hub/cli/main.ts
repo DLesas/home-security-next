@@ -29,21 +29,22 @@ import {
 import { qrLines } from "./qr.ts";
 import { EXIT_CODE_HELP, ExitCode } from "./exit-codes.ts";
 import { formatError, formatRecord, formatResult, printable, terminalSafe } from "./format.ts";
+import {
+  confirmHostWifi,
+  hostWifiCommand,
+  hostWifiFingerprint,
+  type HostWifiIo,
+  type SiteWifiCommand,
+} from "./host-wifi.ts";
 import { dataFolder, socketPath } from "./paths.ts";
 
 /** What `hsn` reads and writes, so tests can run it in the process. */
-export interface CliIo {
-  readonly out: (line: string) => void;
-  readonly err: (line: string) => void;
+export interface CliIo extends HostWifiIo {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdin: () => Promise<string>;
   readonly nowMs: () => number;
   /** Called with a function that ends a `--follow` stream (on Ctrl-C). */
   readonly onInterrupt: (end: () => void) => void;
-  /** Asks the user a question on the terminal and gives the line answered (`hsn restore`). */
-  readonly ask: (question: string) => Promise<string>;
-  /** The system, for its own wording of a refused socket; `process.platform` when not given. */
-  readonly platform?: NodeJS.Platform;
   /**
    * Opens the console's address in the ordinary user's browser through a page only they can read
    * (`hsn open`, `console-page.ts`); the address is a secret. The real computer when not given.
@@ -66,6 +67,13 @@ export interface CliIo {
    * not given.
    */
   readonly windowsStrict?: boolean;
+  /** Windows only: requests UAC and waits for the confirmed command to finish. */
+  readonly elevateWifi?: (
+    globals: Globals,
+    fingerprint: string,
+  ) => PromiseLike<Result<number, "elevationUnavailable">>;
+  /** Windows only: the network already confirmed before UAC. */
+  readonly confirmedWifi?: string;
   /** Windows only: who serves the socket (A11's `checkHubPeer`); tests give their own. */
   readonly checkPeer?: (path: string, expected: string) => Result<SocketPeer, PeerRefusal>;
 }
@@ -96,6 +104,7 @@ usage: hsn [--data <folder>] [--socket <path>] [--json] [--timeout <s>] <command
   site show | site survey
   site set channel=<868.1|868.3|868.5> rate=<DRn> countdown=<s> auto-stop=<s> retention-routine=<days> retention-event=<days>
   site wifi --name <name> --password <password|->   (- reads the password from standard input)
+  site wifi --from-this-computer [--yes]
   site change channel=<…> rate=<DRn> | site change status | site change cancel | site change force [--yes]
   log [--device <name>] [--since <time|10m|2h|1d>] [--kind rx|tx|decision|log|event|reject|notification] [--follow]
   op <operation> [<json> | -]             an app operation of M2 (m2-design.md section 6), as the hub computer;
@@ -376,8 +385,39 @@ function refusedPeer(path: string, io: CliIo): ExitCode | undefined {
   return ExitCode.NoPermission;
 }
 
+/** Reflects the elevated process's result in the original terminal. */
+async function runElevatedWifi(
+  elevate: NonNullable<CliIo["elevateWifi"]>,
+  globals: Globals,
+  fingerprint: string,
+  io: CliIo,
+): Promise<number> {
+  const elevated = await elevate(globals, fingerprint);
+  if (elevated.isErr()) {
+    io.err("Windows administrator approval was cancelled or unavailable.");
+    return ExitCode.Refused;
+  }
+  if (elevated.value !== ExitCode.Ok) {
+    io.err(
+      elevated.value === ExitCode.NoAnswer
+        ? "The hub did not answer in time. Run hsn site show to check the current Wi-Fi."
+        : "The elevated command could not set the site's Wi-Fi details.",
+    );
+    return elevated.value;
+  }
+  const result = { kind: "siteWifi" } as const;
+  if (globals.json) io.out(JSON.stringify({ id: 1, reply: { ok: true, result } }));
+  else for (const line of formatResult(result)) io.out(line);
+  return ExitCode.Ok;
+}
+
 /** Runs `hsn` with these words; resolves to the exit code. */
-export async function runCli(argv: readonly string[], terminal: CliIo): Promise<number> {
+export async function runCli(
+  argv: readonly string[],
+  terminal: CliIo,
+  /** Already read under sudo before dropping to the hub's system account. */
+  preparedWifi?: SiteWifiCommand,
+): Promise<number> {
   const io = guardedIo(terminal);
   const parsed = parseArgs(argv, io.nowMs());
   if (parsed.isErr()) {
@@ -394,7 +434,18 @@ export async function runCli(argv: readonly string[], terminal: CliIo): Promise<
     return runFirmware(parsed.value.command, parsed.value.globals, io);
   const { globals } = parsed.value;
   let command: ParsedControlCommand;
-  if (parsed.value.kind === "opFromStdin") {
+  if (parsed.value.kind === "siteWifiFromComputer") {
+    if (preparedWifi !== undefined) command = preparedWifi;
+    else {
+      const network = await confirmHostWifi(io, parsed.value.yes, io.confirmedWifi);
+      if (network.isErr()) return network.error;
+      if (io.elevateWifi !== undefined)
+        return runElevatedWifi(io.elevateWifi, globals, hostWifiFingerprint(network.value), io);
+      const prepared = await hostWifiCommand(network.value, io);
+      if (prepared.isErr()) return prepared.error;
+      command = prepared.value;
+    }
+  } else if (parsed.value.kind === "opFromStdin") {
     const read = opCommand(parsed.value.op, await io.stdin());
     if (read.isErr()) {
       io.err(`hsn: ${printable(read.error)}`);

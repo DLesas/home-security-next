@@ -20,6 +20,13 @@
  */
 import { ok, type Result } from "neverthrow";
 import { ByteWriter, concatBytes } from "@hsn/protocol";
+import {
+  EMPTY_HOST_WIFI,
+  HOST_NETWORK_TIMER,
+  hostNetworkChanged,
+  observeHostNetwork,
+  resetHostWatch,
+} from "./host-wifi.ts";
 import { sameBytes } from "../registry/view.ts";
 import { reportedWifi, siteWifiVersion, WIFI_NOT_JOINED, wifiRecord } from "./wifi.ts";
 import type { ControlReply } from "../model/control.ts";
@@ -227,6 +234,7 @@ function onBoot(
     row,
     wifiReports: new Map(),
     wifiConfirmed: new Set(),
+    hostWifi: EMPTY_HOST_WIFI,
     sensors,
     sirens,
     leftBehind,
@@ -731,6 +739,7 @@ function onAccepted(
 }
 
 function onTimer(slice: SiteSlice, key: TimerOf<"site">["key"], ctx: Context): Step {
+  if (key.kind === HOST_NETWORK_TIMER.kind) return hostNetworkChanged(slice, ctx);
   if (key.kind === "followGraceEnd") {
     // Its work is done either way: the move ends now, or has already ended.
     return tryDone({ ...slice, timers: clearTimer(slice.timers, key) }, ctx, true);
@@ -881,7 +890,7 @@ function setWifi(slice: SiteSlice, message: Extract<Internal, { kind: "siteWifiR
     wifiFailedDevices: new Uint8Array(),
   };
   return ok({
-    slice: { ...slice, row, wifiConfirmed: new Set() },
+    slice: resetHostWatch({ ...slice, row, wifiConfirmed: new Set() }),
     out: [rowWrite(row), { ...reply, siteWifiChanged: true }],
   });
 }
@@ -917,6 +926,8 @@ function handleMessage(slice: SiteSlice, message: Internal, ctx: Context): Step 
       return setSite(slice, message, ctx);
     case "siteWifiRequest":
       return setWifi(slice, message);
+    case "hostNetwork":
+      return ok({ slice: observeHostNetwork(slice, message.network, ctx.now.mono), out: [] });
     case "accepted":
       return observeWifi(slice, message, ctx).andThen((observed) =>
         onAccepted(observed.slice, message, ctx).map((accepted) => ({
