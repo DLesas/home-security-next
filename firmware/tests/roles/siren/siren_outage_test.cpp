@@ -101,8 +101,12 @@ TEST_CASE("LR5 D110: a day without Wi-Fi at DR2: within airtime, commands still 
                                   << outage.busiest_hour << ", LoRa log packets "
                                   << outage.lora_log_packets);
   check_day(outage);
-  // Paced to 412 ms × 3,600 s ÷ 18 s = 82.4 s, not bunched until the budget runs out.
-  CHECK(outage.longest_silence <= seconds(90));
+  // Use the 12-byte report body from section 6 and keep the same 7.6 s scheduling margin.
+  const auto airtime = device::time_on_air(protocol::DataRate::dr2, protocol::kMinPacketSize + 12);
+  REQUIRE(airtime.has_value());
+  const auto pace = device::microseconds(200 * airtime->us);
+  CHECK(outage.longest_silence >= pace);
+  CHECK(outage.longest_silence <= pace + milliseconds(7600));
 }
 
 TEST_CASE("LR5 D110: a day without Wi-Fi at DR0: within airtime, commands still answered") {

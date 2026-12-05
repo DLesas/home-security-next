@@ -402,7 +402,7 @@ void NetworkLink::on_websocket(void* self, const char* base, std::int32_t id, vo
     case WEBSOCKET_EVENT_DATA:
       if (event != nullptr) {
         link.received(event->data_ptr, event->data_len, event->payload_offset, event->payload_len,
-                      event->op_code);
+                      event->op_code, generation);
       }
       break;
     case WEBSOCKET_EVENT_DISCONNECTED:
@@ -417,8 +417,8 @@ void NetworkLink::on_websocket(void* self, const char* base, std::int32_t id, vo
   }
 }
 
-void NetworkLink::received(const char* data, int length, int offset, int total,
-                           std::uint8_t opcode) {
+void NetworkLink::received(const char* data, int length, int offset, int total, std::uint8_t opcode,
+                           std::uint32_t generation) {
   // Binary messages only, and their continuations; pings, pongs, closes and text are not packets.
   if (opcode != WS_TRANSPORT_OPCODES_BINARY && opcode != WS_TRANSPORT_OPCODES_CONT) {
     return;
@@ -451,6 +451,7 @@ void NetworkLink::received(const char* data, int length, int offset, int total,
   message.kind = MessageKind::link_packet;
   message.index = static_cast<std::uint8_t>(device::LinkKind::network);
   message.slot = static_cast<std::uint8_t>(assembling_);
+  message.generation = generation;
   if (!queue_.post(message)) {
     slots_.release(assembling_);
   }

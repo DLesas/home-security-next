@@ -1,8 +1,8 @@
 // What the hub sends a sensor (protocol sections 4, 6, 7): replies, the disarmed notice, update
-// offers, Key changes and Removed, each accepted only when bound to one of the sensor's own recent
-// counters, newest first, up to 16, on the radio or on the network link of an update.
-// A reply always carries the full settings; they are stored only when a stored field changes,
-// and the armed state and settings version are kept in retained memory only.
+// offers, Key changes, Removed and Wi-Fi details, each accepted only when bound to one of the
+// sensor's own recent counters, newest first, up to 16, on the radio or on the network link of an
+// update. A reply always carries the full settings; they are stored only when a stored field
+// changes, and the armed state and settings version are kept in retained memory only.
 
 #include "hsn/roles/sensor/data_rates.hpp"
 #include "hsn/roles/sensor/sensor_role.hpp"
@@ -43,6 +43,22 @@ void SensorRole::on_packet(protocol::ByteView packet, device::UpdatePath path,
       return;
     }
     on_offer(offer, kind, path, now);
+  } else if (type == protocol::message_type::wifi_details) {
+    protocol::WifiDetails details;
+    if (protocol::decode_body(opened.value().packet.body, details) != protocol::Error::none) {
+      services_.log.add(now, device::LogLevel::warning, sensor_log::hub_message_ignored,
+                        "wifi details malformed");
+      return;
+    }
+    const bool stored = services_.setup.accept_wifi_details(details, false, services_.log, now);
+    if (kind == TryKind::update) {
+      update_answered(now);
+      report_answered(kind, now);
+    }
+    if (stored) {
+      services_.update.query_again();
+      state_.update_query_due = true;
+    }
   } else if (type == protocol::message_type::key_change) {
     on_key_change(opened.value().packet.body, now);
   } else if (type == protocol::message_type::removed) {

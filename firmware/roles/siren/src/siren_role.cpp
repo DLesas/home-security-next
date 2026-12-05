@@ -96,6 +96,10 @@ void SirenRole::run_timers(device::Instant now) {
     rearm(SirenTimer::lora_check, check_due, lora_check_interval(), now);
     state_.lora.check = true;
   }
+  if (services_.setup.wifi_trial_expired(services_.log, now)) {
+    restart_wifi(now);
+    state_.lora.change = true;
+  }
   if (timers.take_if_due(SirenTimer::reconnect, now)) {
     connect(now);
   }
@@ -116,6 +120,7 @@ device::Wake SirenRole::next_wake() const {
     return wake;
   }
   wake.at = device::earliest(state_.timers.earliest(), services_.radio_port.next_deadline());
+  wake.at = device::earliest(wake.at, services_.setup.wifi_trial_deadline());
   // Mains-powered and always listening: never deeper than awake (design section 7).
   wake.deepest = device::SleepDepth::awake;
   return wake;

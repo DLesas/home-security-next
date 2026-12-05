@@ -25,6 +25,7 @@ const Telemetry& SirenRole::telemetry() {
 protocol::SirenReport SirenRole::build_report(std::uint8_t reason, device::Instant now) {
   const Telemetry& read = telemetry();
   protocol::SirenReport report;
+  report.wifi = {true, services_.setup.wifi_versions()};
   report.settings_version = state_.settings.settings_version;
   report.state = state_.output_state;
   report.sounding_seconds_left = seconds_left(now);

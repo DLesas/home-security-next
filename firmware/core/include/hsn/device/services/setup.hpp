@@ -16,7 +16,7 @@
 
 namespace hsn::device {
 
-/** Pairing data as stored (protocol section 9): 192 bytes, no padding. */
+/** Pairing data as stored (protocol section 9): 196 bytes, no implicit padding. */
 struct PairingRecord {
   std::uint32_t address = 0;
   protocol::DeviceKey key{};
@@ -28,12 +28,28 @@ struct PairingRecord {
   std::array<std::uint8_t, protocol::kMaxWifiNameSize> wifi_name{};
   std::uint8_t wifi_password_size = 0;
   std::array<std::uint8_t, protocol::kMaxWifiPasswordSize> wifi_password{};
+  std::uint8_t wifi_version = 0;
+  std::array<std::uint8_t, 3> reserved{};
+
+  /** Reports the held version, inferring version 1 for older records with a network name. */
+  std::uint8_t held_wifi_version() const;
 
   /** Copies decoded pairing data; the Wi-Fi views are copied into the arrays. */
   static PairingRecord from(const protocol::PairingData& pairing);
 
   /** Where a network link connects; views into this record. */
   LinkTarget link_target() const;
+};
+
+/** A pending Wi-Fi trial, or its failed version when the name is empty. */
+struct WifiTrialRecord {
+  // A cut after saving the new pairing but before erasing the trial makes the trial obsolete.
+  std::uint8_t base_version = 0;
+  std::uint8_t version = 0;
+  std::uint8_t name_size = 0;
+  std::array<std::uint8_t, protocol::kMaxWifiNameSize> name{};
+  std::uint8_t password_size = 0;
+  std::array<std::uint8_t, protocol::kMaxWifiPasswordSize> password{};
 };
 
 /** The stored role: one byte (D103). */
@@ -104,6 +120,30 @@ public:
    */
   protocol::Identity identity() const;
 
+  /** Returns the held and last unsuccessful Wi-Fi versions for reports. */
+  protocol::WifiVersions wifi_versions() const;
+
+  /** Saves different credentials to try or holds them immediately, as the link requires. */
+  bool accept_wifi_details(const protocol::WifiDetails& details, bool trial, LogBuffer& log,
+                           Instant now);
+
+  /** Uses the candidate for this connection attempt and starts its deadline on first use. */
+  LinkTarget wifi_trial_target(Instant now);
+
+  /** Uses the same credentials for any update connection while a candidate is being tried. */
+  LinkTarget wifi_target() const;
+
+  /** When the trial reaches the hub in time, writes the candidate into the pairing record. */
+  bool wifi_trial_joined(LogBuffer& log, Instant now);
+
+  /** Gives up a due trial and records the failed version so the role can reconnect. */
+  bool wifi_trial_expired(LogBuffer& log, Instant now);
+
+  /** Wakes the role in time to give up, even without any link events. */
+  Instant wifi_trial_deadline() const {
+    return wifi_trial_deadline_;
+  }
+
   /**
    * Handles one setup message (starting with 0xF1) received on USB, writing any reply into
    * `reply` (at least 32 bytes).
@@ -126,6 +166,12 @@ public:
   HalError factory_reset();
 
 private:
+  /** Whether the trial record belongs to the current held version. */
+  bool current_wifi_trial() const;
+
+  /** Writes held Wi-Fi details alongside the latest pairing key and discards any trial. */
+  bool hold_wifi_details(const protocol::WifiDetails& details, LogBuffer& log, Instant now);
+
   SetupResult provision(const protocol::Provision& message, protocol::MutableByteView reply,
                         LogBuffer& log, Instant now, LinkKind link);
   SetupResult set_role(const protocol::SetRole& message, protocol::MutableByteView reply,
@@ -138,6 +184,8 @@ private:
   BuildInfo build_;
   Record<RoleRecord> role_;
   Record<PairingRecord> pairing_;
+  Record<WifiTrialRecord> wifi_trial_;
+  Instant wifi_trial_deadline_ = Instant::never();
 };
 
 }  // namespace hsn::device

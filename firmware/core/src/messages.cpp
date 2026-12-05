@@ -123,6 +123,7 @@ template Error decode_body(ByteView, DisarmedNotice&);
 template Error decode_body(ByteView, UpdateOffer&);
 template Error decode_body(ByteView, KeyChange&);
 template Error decode_body(ByteView, Removed&);
+template Error decode_body(ByteView, WifiDetails&);
 template Error decode_body(ByteView, SirenCommand&);
 template Error decode_body(ByteView, SirenSettings&);
 template Error decode_body(ByteView, Welcome&);
@@ -148,6 +149,7 @@ template Result<std::size_t> encode_plaintext(const DisarmedNotice&, MutableByte
 template Result<std::size_t> encode_plaintext(const UpdateOffer&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const KeyChange&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const Removed&, MutableByteView);
+template Result<std::size_t> encode_plaintext(const WifiDetails&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const SirenCommand&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const SirenSettings&, MutableByteView);
 template Result<std::size_t> encode_plaintext(const Welcome&, MutableByteView);

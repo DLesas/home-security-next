@@ -119,6 +119,65 @@ void started(Hand& hand, bool armed) {
   REQUIRE(hand.instance->role.state().waiting == 0);
 }
 
+TEST_CASE("a sensor stores Wi-Fi details only after a valid bound answer and queries again") {
+  Hand hand;
+  hand.boot(at_ms(0));
+  hand.send(at_ms(3), at_ms(65));
+  auto started =
+      hub_open(view_of(hand.board.radio.calls_of(RadioCall::Kind::transmit).back().packet),
+               protocol::Binding::none());
+  REQUIRE(started.type == protocol::Started::type);
+  CHECK(started.body.at(12) == 0);
+  auto offer_flag = reply(false);
+  offer_flag.flags.update_available = true;
+  const auto reply_bytes =
+      hub_packet(offer_flag, 1, protocol::Binding::sensor_packet(hand.last_counter()));
+  hand.radio(hand.board.radio.rx_done(at_ms(200), reply_bytes), at_ms(200));
+  hand.send(at_ms(204), at_ms(280));
+  const auto first =
+      hub_open(view_of(hand.board.radio.calls_of(RadioCall::Kind::transmit).back().packet),
+               protocol::Binding::none());
+  REQUIRE(first.type == protocol::UpdateQuery::type);
+  CHECK(first.body.at(15) == 0);
+  CHECK((first.body.at(14) & 1) == 0);
+
+  const auto answered = hand.last_counter();
+  const auto before = hand.board.storage.records.at(device::StoreKey::pairing);
+  const Bytes valid{0x86, 17, 2, 0x6E, 0x31, 0};
+  const auto receive = [&](const Bytes& plain, std::uint32_t bound, std::int64_t ms) {
+    const auto packet = hub_packet_plaintext(plain, static_cast<std::uint32_t>(ms),
+                                             protocol::Binding::sensor_packet(bound));
+    hand.radio(hand.board.radio.rx_done(at_ms(ms), packet), at_ms(ms));
+  };
+  receive(valid, answered + 1, 350);
+  CHECK(hand.logged(roles::sensor::sensor_log::hub_packet_rejected));
+  CHECK(hand.board.storage.records.at(device::StoreKey::pairing) == before);
+  const Bytes malformed[] = {{0x86, 0, 1, 0x6E, 0},
+                             {0x86, 17, 0, 0},
+                             {0x86, 17, 33},
+                             {0x86, 17, 1, 0x6E, 65},
+                             {0x86, 17, 1, 0x6E, 1}};
+  std::int64_t when = 360;
+  for (const auto& plain : malformed) {
+    receive(plain, answered, when++);
+    CHECK(hand.board.storage.records.at(device::StoreKey::pairing) == before);
+  }
+  CHECK(hand.logged(roles::sensor::sensor_log::hub_message_ignored));
+
+  receive(valid, answered, 400);
+  REQUIRE(hand.instance->services.setup.pairing().held_wifi_version() == 17);
+  hand.send(at_ms(404), at_ms(480));
+  const auto next =
+      hub_open(view_of(hand.board.radio.calls_of(RadioCall::Kind::transmit).back().packet),
+               protocol::Binding::none());
+  REQUIRE(next.type == protocol::UpdateQuery::type);
+  CHECK(next.header.counter != first.header.counter);
+  CHECK(next.body.at(15) == 17);
+  CHECK((next.body.at(14) & 1) == 1);
+  hand.boot(at_ms(800));
+  CHECK(hand.instance->services.setup.pairing().held_wifi_version() == 17);
+}
+
 TEST_CASE(
     "fault: a transmission whose end never comes: the guard recovers, logs, and the report "
     "is tried again on the schedule") {

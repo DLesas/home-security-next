@@ -331,7 +331,7 @@ void UpdateService::poll(Instant now) {
 void UpdateService::poll_links(Instant now) {
   Link* network = hal_.network;
   if (phase_ == Phase::waiting && joined_wifi_ && network != nullptr && now >= reconnect_at_) {
-    if (network->connect(setup_.pairing().link_target()) != HalError::none) {
+    if (network->connect(setup_.wifi_target()) != HalError::none) {
       log_.add(now, LogLevel::debug, log_code::transfer_dropped, "wifi connect");
     }
     reconnect_at_ = now + seconds(kReconnectSeconds[reconnects_ < kReconnectSeconds.size()
@@ -579,7 +579,8 @@ void UpdateService::offer_join(const protocol::UpdateOffer& offer, Instant now) 
     return;
   }
   Link* network = hal_.network;
-  if (network == nullptr || !setup_.paired() || setup_.pairing().wifi_name_size == 0) {
+  const LinkTarget target = setup_.wifi_target();
+  if (network == nullptr || !setup_.paired() || target.wifi_name.empty()) {
     refuse_offer(offer, protocol::UpdateReason::no_wifi, now);
     return;
   }
@@ -593,7 +594,7 @@ void UpdateService::offer_join(const protocol::UpdateOffer& offer, Instant now) 
     query_wanted_ = true;
     return;
   }
-  if (network->connect(setup_.pairing().link_target()) != HalError::none) {
+  if (network->connect(target) != HalError::none) {
     refuse(protocol::UpdateReason::no_wifi, true, now);
     return;
   }
@@ -688,6 +689,7 @@ UpdatePacket UpdateService::next_packet(Instant now) const {
   }
   packet.query.flags.has_wifi_details = setup_.paired() && setup_.pairing().wifi_name_size > 0;
   packet.query.flags.external_power = hal_.power.external_power();
+  packet.query.wifi_version = {true, setup_.pairing().held_wifi_version()};
   return packet;
 }
 

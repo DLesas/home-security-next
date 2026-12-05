@@ -95,6 +95,13 @@ void GatewayRole::run_timers(device::Instant now) {
     sample_noise(now);
     timers.arm(GatewayTimer::noise_sample, now + kNoiseSampleInterval);
   }
+  if (services_.setup.wifi_trial_expired(services_.log, now)) {
+    if (state_.connection.link == device::LinkKind::usb) {
+      report_wifi_versions(now);
+    } else {
+      restart_network(now);
+    }
+  }
   if (timers.take_if_due(GatewayTimer::welcome_timeout, now)) {
     if (link(device::LinkKind::network) != nullptr) {
       link(device::LinkKind::network)->disconnect();
@@ -126,6 +133,7 @@ device::Wake GatewayRole::next_wake() const {
     return wake;
   }
   wake.at = device::earliest(state_.timers.earliest(), queue_.next_deadline());
+  wake.at = device::earliest(wake.at, services_.setup.wifi_trial_deadline());
   // Mains powered and always listening: never deeper than awake (design section 7).
   wake.deepest = device::SleepDepth::awake;
   return wake;

@@ -247,7 +247,8 @@ device::Outcome<device::Sealed> SirenRole::seal_lora_item(LoraItem item, device:
   const protocol::MutableByteView out(radio_packet_);
   if (item == LoraItem::started) {
     return services_.channel.seal(
-        services_.health.started(protocol::Role::siren, state_.settings.settings_version),
+        services_.health.started(protocol::Role::siren, state_.settings.settings_version,
+                                 {true, services_.setup.pairing().held_wifi_version()}),
         protocol::Binding::none(), protocol::PacketLimit::radio, out);
   }
   if (item == LoraItem::update) {

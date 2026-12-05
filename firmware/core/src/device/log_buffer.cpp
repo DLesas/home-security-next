@@ -37,8 +37,9 @@ void LogBuffer::add(Instant now, LogLevel level, std::uint16_t code, const char*
   }
   if (state_.count > 0) {
     LogRecord& newest = state_.records[(state_.start + state_.count - 1u) % kLogCapacity];
-    // An entry in a packet stays as it was sent; a repeat after it starts a new entry.
-    if (newest.code == code && newest.level == level_byte && !newest.in_packet) {
+    // Each failed trial has its own version. An entry in a packet also stays as it was sent.
+    if (code != log_code::wifi_not_joined && newest.code == code && newest.level == level_byte &&
+        !newest.in_packet) {
       if (newest.repeats < 0xFF) {
         newest.repeats = static_cast<std::uint8_t>(newest.repeats + 1);
       }
@@ -80,6 +81,10 @@ void LogBuffer::add(Instant now, LogLevel level, std::uint16_t code, const char*
     return;
   }
   LogRecord& record = state_.records[(state_.start + state_.count - 1u) % kLogCapacity];
+  if (code == log_code::wifi_not_joined) {
+    record.wifi_version = static_cast<std::uint8_t>(value);
+    return;
+  }
   std::size_t size = record.text_size;
   if (size + 1 < kLogTextSize) {
     record.text[size++] = ' ';
@@ -103,10 +108,14 @@ std::size_t LogBuffer::prepare(Instant now, protocol::LogEntries& out, LogLevel 
       continue;
     }
     // The text, then " xN" for a repeated entry.
-    std::array<std::uint8_t, kLogTextSize + 8> text{};
+    std::array<std::uint8_t, kLogTextSize + 4 + 8> text{};
     std::size_t size = 0;
     for (; size < record.text_size && size < kLogTextSize; ++size) {
       text[size] = record.text[size];
+    }
+    if (record.code == log_code::wifi_not_joined) {
+      text[size++] = ' ';
+      size = append_number(text, size, record.wifi_version);
     }
     if (record.repeats > 1) {
       text[size++] = ' ';

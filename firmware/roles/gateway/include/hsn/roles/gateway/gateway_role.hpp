@@ -252,6 +252,12 @@ private:
   void end_connection(device::Instant now);
   void welcomed(device::Instant now);
   void on_link(const device::LinkEvent& event, device::Instant now);
+  /** Restarts Wi-Fi when switching between held and trial credentials. */
+  void restart_network(device::Instant now);
+  /** Opens a session over a connected network link. */
+  void start_network_hello(device::Instant now);
+  /** Reports a changed Wi-Fi version in a fresh hello on the current transport. */
+  void report_wifi_versions(device::Instant now);
   void on_hub_packet(const device::LinkEvent& event, device::Instant now);
   void on_message(const protocol::OpenedPacket& opened, device::Instant now);
   bool session_open() const;

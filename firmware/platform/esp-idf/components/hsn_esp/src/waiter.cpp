@@ -284,7 +284,6 @@ void EspWaiter::absorb(const Message& message) {
         if (!network_->current(message.generation)) {
           break;
         }
-        network_->delivered_up(up);
       } else if (kind != device::LinkKind::bluetooth || !bluetooth_.current(message.generation)) {
         break;
       }
@@ -480,6 +479,19 @@ device::WaitResult EspWaiter::wait(const device::WaitRequest& request) {
     log_losses(now);
     Pending next;
     if (pop(next)) {
+      if (next.event.kind == device::EventKind::link &&
+          next.event.link.link == device::LinkKind::network && network_ != nullptr) {
+        // A radio packet can replace Wi-Fi details while an older link event is pending.
+        if (!network_->current(next.generation)) {
+          if (next.link != 0xFF) {
+            network_->slots().release(next.slot);
+          }
+          continue;
+        }
+        if (next.event.link.kind != device::LinkEventKind::packet) {
+          network_->delivered_up(next.event.link.kind == device::LinkEventKind::up);
+        }
+      }
       if (next.event.kind == device::EventKind::link &&
           next.event.link.link == device::LinkKind::bluetooth &&
           !bluetooth_.current(next.generation)) {

@@ -704,16 +704,24 @@ void check_pairing_data(VectorFile& file) {
     protocol::PairingData decoded;
     const Error error = protocol::decode_pairing_data(view(bytes), decoded);
     REQUIRE_MESSAGE(error == Error::none, error_name(error));
-    CHECK(to_json(decoded) == item.at("fields"));
+    json expected = item.at("fields");
+    Arena arena;
+    const auto built = struct_from_json<protocol::PairingData>(expected, arena);
+    Bytes out(256);
+    const auto size =
+        protocol::encode_pairing_data(built, protocol::MutableByteView(out.data(), out.size()));
+    REQUIRE(size.ok());
     if (item.at("canonical").get<bool>()) {
-      Arena arena;
-      const auto built = struct_from_json<protocol::PairingData>(item.at("fields"), arena);
-      Bytes out(256);
-      const auto size =
-          protocol::encode_pairing_data(built, protocol::MutableByteView(out.data(), out.size()));
-      REQUIRE(size.ok());
       CHECK(to_hex(protocol::ByteView(out.data(), size.value())) == to_hex(view(bytes)));
+    } else if (!expected.contains("wifiVersion")) {
+      // The frozen legacy vector calls all three trailing bytes unknown. D151 gives the first
+      // one meaning and still skips the rest.
+      REQUIRE(bytes.size() > size.value());
+      CHECK(to_hex(protocol::ByteView(out.data(), size.value())) ==
+            to_hex(view(bytes).first(size.value())));
+      expected["wifiVersion"] = bytes[size.value()];
     }
+    CHECK(to_json(decoded) == expected);
   }
   for (const json& item : file.section("hubIdentity")) {
     INFO("hubIdentity: " << name_of(item));

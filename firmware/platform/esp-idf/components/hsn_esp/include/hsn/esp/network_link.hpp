@@ -98,7 +98,8 @@ private:
   bool find_hub(const protocol::HubIdentity& hub, std::array<char, 64>& uri);
   void close_client();
   void post_state(bool up_now, std::uint32_t generation);
-  void received(const char* data, int length, int offset, int total, std::uint8_t opcode);
+  void received(const char* data, int length, int offset, int total, std::uint8_t opcode,
+                std::uint32_t generation);
 
   EventQueue& queue_;
   LinkSlots slots_;
