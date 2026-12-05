@@ -28,6 +28,7 @@ import {
   connectFrom,
   homeAddress,
   type RealHub,
+  realHubPhoneTimers,
   startRealHub,
   stopAllHubs,
 } from "./support/real-hub";
@@ -93,7 +94,7 @@ describe("a phone at version 2 against the real hub", () => {
       items: memorySecureItems(),
       makeSocket: bunSocket,
       finder: NO_FINDER,
-      timers: realTimers,
+      timers: realHubPhoneTimers,
       app: "0.1.0",
       proto: PHONE_PROTO,
       keys: phoneKeys,

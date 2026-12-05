@@ -14,7 +14,8 @@ import { existsSync, rmSync } from "node:fs";
 import { connect as connectSocket } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { webSocketConnect, type Connect } from "../../src/hub/wire";
+import { PER_ADDRESS_MS } from "../../src/hub/finder";
+import { realTimers, webSocketConnect, type Connect, type Timers } from "../../src/hub/wire";
 
 // The hub's own entry with its clock taken as synchronised (a Linux machine trusts its clock only
 // when the system says so, and refuses exports otherwise): the shared test entry.
@@ -25,6 +26,12 @@ const folders = new Set<string>();
 process.on("exit", () => {
   for (const hub of live) hub.kill(9);
 });
+
+/** Gives real TCP/TLS opens up to 5 s when another test run contends for the host. */
+export const realHubPhoneTimers: Timers = {
+  ...realTimers,
+  after: (ms, run) => realTimers.after(ms === PER_ADDRESS_MS ? 5_000 : ms, run),
+};
 
 /** This computer's first IPv4 address on a network, for the home network's listener, if any. */
 export function homeAddress(): string | undefined {

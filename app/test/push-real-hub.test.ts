@@ -27,7 +27,7 @@ import { HubEnd } from "./support/hub-end";
 import { phoneSockets } from "./support/phone-sockets";
 import type { PhoneRecords } from "../src/platform/vault";
 import { phoneHomes } from "../src/ui/homes";
-import { connectFrom, startRealHub, stopAllHubs } from "./support/real-hub";
+import { connectFrom, realHubPhoneTimers, startRealHub, stopAllHubs } from "./support/real-hub";
 
 // Bun accepts headers and TLS options on the client WebSocket, which the DOM declaration omits.
 declare const WebSocket: new (
@@ -114,7 +114,7 @@ test("registers a real target, then home removal unregisters it before deleting 
     items,
     push,
     keys,
-    timers: realTimers,
+    timers: realHubPhoneTimers,
     app: "0.1.0",
     proto: PHONE_PROTO,
     finder: NO_FINDER,
@@ -123,6 +123,7 @@ test("registers a real target, then home removal unregisters it before deleting 
   const phone = startPhoneClient(deps);
   phone.client.start();
   await phone.client.link(invite, "qr", { name: "Phone", kind: "phone" });
+  expect(phone.client.local.getState().link).toMatchObject({ kind: "linked" });
   await ready(() => phone.client.live.getState().session !== null);
   /** Reads the persisted target through a fresh authenticated snapshot. */
   async function snapshot() {
