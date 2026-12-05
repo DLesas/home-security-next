@@ -47,6 +47,10 @@
     "title": "Device update",
     "body": "A device update is available."
   },
+  "hub_network_changed": {
+    "title": "$t(history.event.hub_network_changed)",
+    "body": "The hub computer is now on another Wi-Fi network than your devices use. If you have a new router, set the new Wi-Fi so your sirens can join it."
+  },
   "wifi_not_joined": {
     "title": "$t(history.event.wifi_not_joined)",
     "body": "{{device}} could not join the Wi-Fi network with the new details and is still using the old ones. Check the name and the password."

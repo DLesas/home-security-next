@@ -656,6 +656,8 @@ export type HubEvent =
       readonly message: string;
       readonly detail: string | null;
     }
+  /** A change in the hub computer's last successfully observed network (D151). */
+  | { readonly kind: "hostNetwork"; readonly network: HostNetwork }
   /** The hub computer's time zone, at boot and when it changes (checked every hour ‡). */
   | { readonly kind: "timeZone"; readonly zone: string }
   /** A backup, export, update or restore file the shell finished. */

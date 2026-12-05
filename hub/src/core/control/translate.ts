@@ -6,6 +6,7 @@
  * record, since the shell flushes, reads and streams (section 3, "Reads never defeat the
  * batching").
  */
+import { hostNetworkShown } from "../site/view.ts";
 import { type AppOp, isVersion1Op } from "@hsn/protocol/app";
 import { m2OwnerOf, m3m4OwnerOf, OP_OWNERS } from "../model/ops.ts";
 import {
@@ -329,7 +330,7 @@ export function route(
       const site = sources.site(view);
       return site === undefined
         ? refuse("failed", `the site's settings are ${WAITING_TEXT}`)
-        : answer({ kind: "siteShow", site });
+        : answer({ kind: "siteShow", site, thisComputer: hostNetworkShown(view) });
     }
     case "siteSurvey":
       return requested({ kind: "siteSurveyRequest", ...asked });
