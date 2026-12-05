@@ -71,14 +71,14 @@ Milliseconds, from the formula in spike S2.
 | Hub reply | 32 | 72 | 247 | 453 | 1,810 |
 | Disarmed notice | 18 | 51 | 185 | 330 | 1,319 |
 | Siren command | 21 | 57 | 185 | 371 | 1,483 |
-| Siren report | 28 | 67 | 226 | 412 | 1,647 |
-| Started | 30 | 72 | 226 | 453 | 1,647 |
-| Update query | 33 | 72 | 247 | 453 | 1,810 |
+| Siren report | 30 | 72 | 226 | 453 | 1,647 |
+| Started | 31 | 72 | 247 | 453 | 1,810 |
+| Update query | 34 | 77 | 247 | 453 | 1,810 |
 | Update status | 32 | 72 | 247 | 453 | 1,810 |
 | Update offer | 43 | 87 | 288 | 535 | 2,138 |
 | Key change | 34 | 77 | 247 | 453 | 1,810 |
 | Log entry over LoRa, longest | 50 | 98 | 329 | 616 | 2,302 |
-| Wi-Fi details, longest ‡ | 117 | about 200 | about 700 | about 1,300 | about 4,400 |
+| Wi-Fi details, longest | 117 | 195 | 636 | 1,149 | 4,596 |
 
 ### Airtime budgets
 
@@ -231,7 +231,7 @@ Packets recorded between a backup and its restore are never acted on by the rest
 | 0xA1 | Transmit request | hub | gateway | Wi-Fi, USB |
 | 0xA2 | Gateway settings | hub | gateway | Wi-Fi, USB |
 
-The hub always answers a sensor's update query and update status, with an update offer or a reply, and the sensor listens for that answer. A device answers a key change with its next packet, under the new key (section 7, "Key change after a restore"). A sensor uses Wi-Fi only while it updates (section 10); its door, cover, button and heartbeat reports stay on LoRa throughout.
+The hub always answers a sensor's update query and update status, with an update offer, Wi-Fi details (section 7, "Changing the site's Wi-Fi") or a reply, and the sensor listens for that answer. A device answers a key change with its next packet, under the new key (section 7, "Key change after a restore"). A sensor uses Wi-Fi only while it updates (section 10); its door, cover, button and heartbeat reports stay on LoRa throughout.
 
 A receiver drops and logs a type it does not know.
 
@@ -601,7 +601,7 @@ The hub sends a siren a command only when what that siren should do changes. A s
 - A siren starts its report and check timers at a random point in their interval, so sirens that power up together after a power cut do not report at the same instants and collide.
 - The hub does not reply to reports.
 - Losing either path is a warning, and losing both means the siren is silent (D73, D52).
-- While Wi-Fi is down, each 30-second report goes over LoRa. The siren paces these reports and its LoRa checks so that together they use at most half of its airtime †: they go no closer together than 200 times one report's time on air. That is every 13 seconds at SF7, so every report goes; every 83 seconds at SF10; and every 5½ minutes at SF12. Without the pace, a siren at a slow rate would send reports back to back until its airtime ran out and then be silent for most of an hour.
+- While Wi-Fi is down, each 30-second report goes over LoRa. The siren paces these reports and its LoRa checks so that together they use at most half of its airtime †: they go no closer together than 200 times one report's time on air. That is every 14 seconds at SF7, so every report goes; every 91 seconds at SF10; and every 5½ minutes at SF12. Without the pace, a siren at a slow rate would send reports back to back until its airtime ran out and then be silent for most of an hour.
 - A report of a change (the cover, mains power, the sounder stopping by itself, Wi-Fi going down) is urgent: it goes at once, and neither the pace nor the airtime kept back from regular reports holds it (section 2).
 - The hub knows each siren's sending rate, and its silence rule for a siren on LoRa alone follows the pace. Because regular reports are paced to half, the other half of the hour is always free for answers to commands and reports of a change.
 
@@ -705,11 +705,11 @@ The site's Wi-Fi has a version, a byte the hub counts up at each change. A devic
 - **A siren** is sent them at once when the site's Wi-Fi changes, on both paths, and again on the pace of siren settings until its report shows the version held or the version given up. The LoRa path is the one that matters after a new router: the siren is off Wi-Fi by then.
 - **A gateway** is sent them on its connection, after the welcome when its hello shows another version, and at once at a change.
 - **A sensor** uses Wi-Fi only to fetch an update. It is sent them in answer to an update query that shows another version, in place of the offer; it stores them, and its next update query shows the new version and gets the offer. Nothing is sent to a sensor that has no update waiting.
-- **A siren or a gateway tries before it replaces.** It keeps the details it holds, tries the new ones, and makes them its own when it has joined the network with them. If it cannot join within 2 minutes ‡, it goes back to the details it held, reports the new version as one it could not join, and keeps reporting that until other details arrive. A mistyped password therefore never takes a device off a network that still works. The hub stops sending that version to that device and tells the people who manage the system which device could not join.
+- **A siren, or a gateway connected by Wi-Fi, tries before it replaces.** It keeps the details it holds, tries the new ones, and makes them its own when it has joined the network and reached the hub with them. A gateway connected by USB only has no Wi-Fi link to lose and stores them at once, as a sensor does. If it cannot join within 2 minutes ‡, it goes back to the details it held, reports the new version as one it could not join, and keeps reporting that until other details arrive. A mistyped password therefore never takes a device off a network that still works. The hub stops sending that version to that device and tells the people who manage the system which device could not join.
 - **A sensor replaces at once.** It has no working link to lose. If it cannot join when it fetches, its update status says so (reason 3) and the rollout holds it as today.
 - A device with no Wi-Fi details at all (paired before the site's Wi-Fi was set) is treated the same way: it reports version 0.
 
-At the slowest data rate the packet is over four seconds on air ‡. A sensor's listening window is for the start of a reply, not its length, so it need not be longer; the gateway's airtime on 869.525 MHz allows it.
+At the slowest data rate the longest such packet is 4.6 seconds on air. A sensor's listening window is for the start of a reply, not its length, so it need not be longer; the gateway's airtime on 869.525 MHz allows it.
 
 ### Hub restart
 
