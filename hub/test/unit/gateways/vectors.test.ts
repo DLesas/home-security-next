@@ -66,6 +66,7 @@ describe("packets from the gateway, opened into their fields", () => {
         gatewayRandom: Uint8Array.from(Buffer.from(String(c.fields.gatewayRandom), "hex")),
         firmwareVersion: c.fields.firmwareVersion,
         settingsVersion: c.fields.settingsVersion,
+        ...(c.fields.wifi === undefined ? {} : { wifi: c.fields.wifi }),
       });
       expect(effectsOf(out.effects, "send")).toHaveLength(2);
     }

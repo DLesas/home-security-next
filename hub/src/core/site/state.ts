@@ -8,6 +8,7 @@ import { type BootId, bootId, type DeviceId } from "../model/ids.ts";
 import type { SiteRow } from "../model/rows.ts";
 import { type Mono, mono } from "../model/time.ts";
 import type { TimerOf } from "../model/timers.ts";
+import type { WifiReport } from "./wifi.ts";
 
 /** One sensor's part in the latest move (section 8; `sensor_config.move_confirmed`, `move_followed`). */
 export interface SensorPart {
@@ -31,6 +32,10 @@ export interface SiteSlice {
   readonly startedAt: Mono;
   /** The `site` row: settings, and the move's columns. */
   readonly row: SiteRow;
+  /** Latest reported Wi-Fi versions, learned afresh from devices after a restart. */
+  readonly wifiReports: ReadonlyMap<DeviceId, WifiReport>;
+  /** Devices that have confirmed the current version in this run. */
+  readonly wifiConfirmed: ReadonlySet<DeviceId>;
   readonly sensors: ReadonlyMap<DeviceId, SensorPart>;
   /** Sirens by id, true once followed in the current move. */
   readonly sirens: ReadonlyMap<DeviceId, boolean>;
@@ -68,6 +73,8 @@ export const EMPTY_SITE_SLICE: SiteSlice = {
     moveSwitchedMono: null,
     wifiName: new Uint8Array(),
     wifiPassword: new Uint8Array(),
+    wifiVersion: 0,
+    wifiFailedDevices: new Uint8Array(),
     countdownDefaultS: 0,
     autoStopS: 0,
     replyPowerDbm: 0,
@@ -75,6 +82,8 @@ export const EMPTY_SITE_SLICE: SiteSlice = {
     retentionRoutineDays: 0,
     retentionEventDays: 0,
   },
+  wifiReports: new Map(),
+  wifiConfirmed: new Set(),
   sensors: new Map(),
   sirens: new Map(),
   leftBehind: new Set(),

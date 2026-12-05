@@ -11,6 +11,7 @@ import {
   Direction,
   MaxPacketLength,
   type Message,
+  type MessageOf,
   MessageType,
   NO_BINDING,
   type SirenAction,
@@ -22,10 +23,11 @@ import type { Context } from "../model/handler.ts";
 import { type DeviceId, type LinkId, type Seq, type SendRef, moduleSendRef } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
 import { deviceById } from "../registry/view.ts";
-import { failingCommitWrites, sealKeyOf } from "../intake/view.ts";
+import { failingCommitWrites, recordedBody, sealKeyOf } from "../intake/view.ts";
 import { PacketPath, TxOutcome } from "../model/rows.ts";
 import type { Mono } from "../model/time.ts";
 import { safeEncodeMessage } from "../util/protocol-safe.ts";
+import { wifiRecord } from "../site/view.ts";
 import {
   after,
   type Changing,
@@ -63,11 +65,16 @@ export function counterLow(counter: number): number {
 export type Packet =
   | { readonly purpose: "sirenCommand"; readonly action: number; readonly seconds: number }
   | { readonly purpose: "sirenSettings"; readonly moveSettings: boolean }
-  | { readonly purpose: "removal" };
+  | { readonly purpose: "removal" }
+  | {
+      readonly purpose: "wifiDetails";
+      readonly message: MessageOf<typeof MessageType.WifiDetails>;
+    };
 
 /** The payload this command or settings flight carries. */
 function messageOf(entry: SirenEntry, packet: Packet): Message {
   if (packet.purpose === "removal") return { type: MessageType.Removed };
+  if (packet.purpose === "wifiDetails") return packet.message;
   return packet.purpose === "sirenCommand"
     ? { type: MessageType.SirenCommand, action: packet.action, soundSeconds: packet.seconds }
     : settingsMessage(entry.settings);
@@ -285,14 +292,19 @@ export function issue(
   }
   return sealedFlight.andThen(({ taken, sealed, plain }) => {
     const flight: InFlight = {
-      purpose: packet.purpose === "removal" ? "sirenCommand" : packet.purpose,
+      purpose:
+        packet.purpose === "removal"
+          ? "sirenCommand"
+          : packet.purpose === "wifiDetails"
+            ? "sirenSettings"
+            : packet.purpose,
       action: packet.purpose === "sirenCommand" ? packet.action : undefined,
       seconds: packet.purpose === "sirenCommand" ? packet.seconds : 0,
       version: packet.purpose === "sirenSettings" ? entry.settings.version : undefined,
       counter: taken.counter,
       packet: sealed,
       type: message.type,
-      body: plain.subarray(1),
+      body: recordedBody(message.type, plain.subarray(1)),
       since: now,
       nextWifi: after(now, rules.wifiRepeatMs),
       nextLora: after(now, rules.loraRepeatMs),
@@ -329,6 +341,22 @@ export function issue(
       return then(ok({ slice: placed, out: saved }), (s) =>
         transmit(s, ctx, siren, { wifi: true, lora: true }),
       );
+    if (packet.purpose === "wifiDetails") {
+      // Preserve a command until it has confirmed or expired. A replaced settings version
+      // remains wanted, and is sealed with a fresh counter the next time it goes.
+      return transmit(placed, ctx, siren, { wifi: true, lora: true }).andThen((sent) => {
+        const cleared = {
+          ...sent.slice,
+          sirens: new Map(sent.slice.sirens).set(siren, { ...next, inFlight: undefined }),
+        };
+        return wifiRecord(ctx, "wifi_details_sent", siren, packet.message.version).map(
+          (record) => ({
+            slice: cleared,
+            out: [...saved, ...sent.out, record],
+          }),
+        );
+      });
+    }
     const kind = packet.purpose === "sirenCommand" ? "siren_command" : "siren_settings";
     // A command: its action, and its body as the protocol lays it out (action, then the
     // seconds, 2 bytes little-endian, §6); settings: their version.

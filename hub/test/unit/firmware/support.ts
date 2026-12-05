@@ -210,6 +210,8 @@ export function siteSnapshot(m3m4: Partial<M3M4Snapshot> = {}): DurableSnapshot 
       moveSwitchedMono: null,
       wifiName: new TextEncoder().encode("home"),
       wifiPassword: new TextEncoder().encode("secret"),
+      wifiVersion: 1,
+      wifiFailedDevices: new Uint8Array(),
       countdownDefaultS: 30,
       autoStopS: 300,
       replyPowerDbm: 22,

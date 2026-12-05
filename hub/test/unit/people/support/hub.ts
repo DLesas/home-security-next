@@ -156,6 +156,8 @@ export function siteRow(overrides: Partial<SiteRow> = {}): SiteRow {
     moveSwitchedMono: null,
     wifiName: new TextEncoder().encode("home"),
     wifiPassword: new TextEncoder().encode("correct horse battery"),
+    wifiVersion: 1,
+    wifiFailedDevices: new Uint8Array(),
     countdownDefaultS: 30,
     autoStopS: 300,
     replyPowerDbm: 22,

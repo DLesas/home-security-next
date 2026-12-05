@@ -19,6 +19,15 @@ import { PACKAGE_SETTINGS_FIELDS, type SensorSettings } from "../model/settings.
 import type { HubState } from "../model/state.ts";
 import { type Mono, monoAfterMs } from "../model/time.ts";
 
+export {
+  reportedWifi,
+  siteWifiVersion,
+  WIFI_NOT_JOINED,
+  wifiDetails,
+  wifiRecord,
+  wifiUpdateNeeded,
+} from "./wifi.ts";
+
 /** The site's `site` row. */
 export function siteRow(view: HubState): SiteRow {
   return view.site.row;

@@ -19,6 +19,9 @@
  * - **Cancel** and **force**, only while announcing; a restart resumes at its stage.
  */
 import { ok, type Result } from "neverthrow";
+import { ByteWriter, concatBytes } from "@hsn/protocol";
+import { sameBytes } from "../registry/view.ts";
+import { reportedWifi, siteWifiVersion, WIFI_NOT_JOINED, wifiRecord } from "./wifi.ts";
 import type { ControlReply } from "../model/control.ts";
 import type { Effect } from "../model/effects.ts";
 import type { CoreFault } from "../model/errors.ts";
@@ -79,6 +82,8 @@ export function defaultSiteRow(rules: HubRules): SiteRow {
     moveSwitchedMono: null,
     wifiName: new Uint8Array(),
     wifiPassword: new Uint8Array(),
+    wifiVersion: 0,
+    wifiFailedDevices: new Uint8Array(),
     countdownDefaultS: rules.arming.countdownDefaultS,
     autoStopS: rules.arming.autoStopS,
     replyPowerDbm: rules.powers.defaultTxPowerDbm,
@@ -92,7 +97,7 @@ function rowWrite(row: SiteRow): Effect {
   return { kind: "write", durability: "now", op: { table: "site", op: "upsert", row } };
 }
 
-function answer(request: RequestId, reply: ControlReply): Internal {
+function answer(request: RequestId, reply: ControlReply): Extract<Internal, { kind: "answer" }> {
   return { kind: "answer", request, reply };
 }
 
@@ -220,6 +225,8 @@ function onBoot(
     boot: bootId,
     startedAt: ctx.now.mono,
     row,
+    wifiReports: new Map(),
+    wifiConfirmed: new Set(),
     sensors,
     sirens,
     leftBehind,
@@ -816,27 +823,107 @@ function onChange(
   }
 }
 
+/** Remembers a new report and records the first result for the current site version. */
+function observeWifi(
+  slice: SiteSlice,
+  packet: Extract<Internal, { kind: "accepted" }>,
+  ctx: Context,
+): Step {
+  const reported = packet.newest ? reportedWifi(packet) : undefined;
+  if (reported === undefined) return ok({ slice, out: [] });
+  const previous = slice.wifiReports.get(packet.device);
+  const report = { ...previous, ...reported };
+  const next =
+    previous?.held === report.held && previous?.notJoined === report.notJoined
+      ? slice
+      : { ...slice, wifiReports: new Map(slice.wifiReports).set(packet.device, report) };
+  const version = siteWifiVersion(slice.row);
+  if (version === 0) return ok({ slice: next, out: [] });
+
+  if (reported.notJoined === version) {
+    const failed = slice.row.wifiFailedDevices;
+    const ids = new DataView(failed.buffer, failed.byteOffset, failed.byteLength);
+    for (let offset = 0; offset < ids.byteLength; offset += 4) {
+      if (ids.getUint32(offset, true) === packet.device) return ok({ slice: next, out: [] });
+    }
+    const row = {
+      ...slice.row,
+      wifiFailedDevices: concatBytes(failed, new ByteWriter().u32(packet.device).finish()),
+    };
+    return wifiRecord(ctx, WIFI_NOT_JOINED, packet.device, version).map((record) => ({
+      slice: { ...next, row },
+      out: [rowWrite(row), record],
+    }));
+  }
+  return reported.held === version && !slice.wifiConfirmed.has(packet.device)
+    ? wifiRecord(ctx, "wifi_version_held", packet.device, version).map((record) => ({
+        slice: { ...next, wifiConfirmed: new Set(next.wifiConfirmed).add(packet.device) },
+        out: [record],
+      }))
+    : ok({ slice: next, out: [] });
+}
+
+/** Writes a new version only when either Wi-Fi byte sequence changed. */
+function setWifi(slice: SiteSlice, message: Extract<Internal, { kind: "siteWifiRequest" }>): Step {
+  const reply = answer(message.request, { ok: true, result: { kind: "siteWifi" } });
+  const current = slice.row;
+  if (
+    sameBytes(current.wifiName, message.name) &&
+    sameBytes(current.wifiPassword, message.password)
+  ) {
+    return ok({ slice, out: [reply] });
+  }
+  const row: SiteRow = {
+    ...current,
+    wifiName: message.name,
+    wifiPassword: message.password,
+    wifiVersion: (current.wifiVersion % 255) + 1,
+    wifiFailedDevices: new Uint8Array(),
+  };
+  return ok({
+    slice: { ...slice, row, wifiConfirmed: new Set() },
+    out: [rowWrite(row), { ...reply, siteWifiChanged: true }],
+  });
+}
+
+/** Discards a device's cached versions when its pairing ends or is replaced. */
+function forgetWifiReport(slice: SiteSlice, device: DeviceId): SiteSlice {
+  if (!slice.wifiReports.has(device)) return slice;
+  const wifiReports = new Map(slice.wifiReports);
+  wifiReports.delete(device);
+  return { ...slice, wifiReports };
+}
+
 function handleMessage(slice: SiteSlice, message: Internal, ctx: Context): Step {
   switch (message.kind) {
     case "boot":
       return onBoot(slice, message.snapshot, ctx, message.boot.id);
     case "deviceAdded":
-      return ok({ slice: onDeviceAdded(slice, message.device, message.role, ctx), out: [] });
+      return ok({
+        slice: forgetWifiReport(
+          onDeviceAdded(slice, message.device, message.role, ctx),
+          message.device,
+        ),
+        out: [],
+      });
     case "deviceRemoved":
-      return ok({ slice: onDeviceRemoved(slice, message.device), out: [] });
+      return ok({
+        slice: forgetWifiReport(onDeviceRemoved(slice, message.device), message.device),
+        out: [],
+      });
     case "siteChangeRequested":
       return onChange(slice, message, ctx);
     case "siteSettingsRequest":
       return setSite(slice, message, ctx);
-    case "siteWifiRequest": {
-      const row: SiteRow = { ...slice.row, wifiName: message.name, wifiPassword: message.password };
-      return ok({
-        slice: { ...slice, row },
-        out: [rowWrite(row), answer(message.request, { ok: true, result: { kind: "siteWifi" } })],
-      });
-    }
+    case "siteWifiRequest":
+      return setWifi(slice, message);
     case "accepted":
-      return onAccepted(slice, message, ctx);
+      return observeWifi(slice, message, ctx).andThen((observed) =>
+        onAccepted(observed.slice, message, ctx).map((accepted) => ({
+          slice: accepted.slice,
+          out: [...observed.out, ...accepted.out],
+        })),
+      );
     case "answer": {
       // The channel survey (gateways module) chose the site's channel: it is the site's (section 8).
       const { reply } = message;

@@ -57,6 +57,9 @@ function sirenTimers(siren: DeviceId, entry: SirenEntry, rules: HubRules): Timer
   add(flight?.nextLora, "loraRepeat");
   add(flight?.giveUpAt, "giveUp");
   add(flight?.slowRepeatAt, "settingsRepeat");
+  if (flight?.purpose !== "sirenCommand" && !entry.removing) {
+    add(entry.wifiDetailsAt, "wifiDetailsRepeat");
+  }
   const paths = pathDeadlines(entry, rules);
   add(paths.wifiLost, "wifiPathLost");
   add(paths.loraLost, "loraPathLost");

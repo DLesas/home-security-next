@@ -14,6 +14,7 @@
  * - **Started** tells the outcome of a go-ahead: on trial, confirmed, or rolled back (with the
  *   failed version), and whether the running image is on trial (no offer then).
  */
+import { siteRow, wifiUpdateNeeded } from "../site/view.ts";
 import {
   MessageType,
   type MessageOf,
@@ -130,14 +131,19 @@ function answerSensor(steps: Steps, ctx: Context, message: Accepted, answer?: De
   if (message.role !== Role.Sensor || !message.newest) return;
   const decision =
     answer ?? decide(steps.slice, factsOf(ctx), message.device, whereOf(message.arrival));
-  deliver(
-    steps,
-    ctx,
-    message.device,
-    decision,
-    { counter: message.counter, record: message.record },
-    true,
-  );
+  const answers = { counter: message.counter, record: message.record };
+  if (
+    message.message.type === MessageType.UpdateQuery &&
+    (decision.kind === "fetch" ||
+      decision.kind === "install" ||
+      (decision.kind === "wait" && decision.held === UpdateHeld.NeedsPhone)) &&
+    message.message.wifiVersion !== undefined &&
+    wifiUpdateNeeded(siteRow(ctx.view), { held: message.message.wifiVersion })
+  ) {
+    steps.push({ kind: "sensorWifiDetails", device: message.device, answers });
+    return;
+  }
+  deliver(steps, ctx, message.device, decision, answers, true);
   if (decision.kind !== "install") return;
   const entry = steps.slice.updates.get(message.device);
   if (entry === undefined) return;

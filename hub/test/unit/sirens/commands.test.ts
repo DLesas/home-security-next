@@ -461,8 +461,8 @@ describe("silence (section 8; D52, D73)", () => {
 
   for (const [rate, silentAfterS] of [
     [5, 70],
-    [2, 174.8],
-    [0, 691.7],
+    [2, 191.0432],
+    [0, 691.56864],
   ] as const) {
     test(`D52: on LoRa alone at DR${rate}, silent after ${silentAfterS} s`, () => {
       const d = new Direct();

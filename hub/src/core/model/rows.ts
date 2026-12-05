@@ -195,6 +195,10 @@ export interface SiteRow {
   readonly sirenPowerDbm: number;
   readonly retentionRoutineDays: number;
   readonly retentionEventDays: number;
+  /** Last assigned nonzero Wi-Fi version, including when the details were cleared. */
+  readonly wifiVersion: number;
+  /** IDs of devices already reported as unable to join the current version, u32 LE each. */
+  readonly wifiFailedDevices: Uint8Array;
 }
 
 export interface SensorConfigRow {

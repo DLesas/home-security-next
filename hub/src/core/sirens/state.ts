@@ -86,6 +86,8 @@ export interface SirenPaths {
 
 /** One siren as this module keeps it. */
 export interface SirenEntry {
+  /** The next paced Wi-Fi send, while the site version is still outstanding. */
+  readonly wifiDetailsAt?: Mono | undefined;
   readonly removing?: true;
   /** The hub's counter to this siren (section 4); this module owns the key (section 2). */
   readonly counter: SendCounter;

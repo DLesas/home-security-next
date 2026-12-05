@@ -45,6 +45,7 @@ export type TimerKey =
   | { readonly module: "sirens"; readonly kind: "giveUp"; readonly siren: DeviceId }
   /** During a site move, siren settings repeat every 60 s ‡ after the first minute (D115). */
   | { readonly module: "sirens"; readonly kind: "settingsRepeat"; readonly siren: DeviceId }
+  | { readonly module: "sirens"; readonly kind: "wifiDetailsRepeat"; readonly siren: DeviceId }
   /** Nothing on Wi-Fi for 70 s ‡, or its link not back within 70 s ‡ (D73). */
   | { readonly module: "sirens"; readonly kind: "wifiPathLost"; readonly siren: DeviceId }
   /** Nothing on LoRa for 630 s ‡ while Wi-Fi works (D73). */

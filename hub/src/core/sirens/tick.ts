@@ -93,6 +93,8 @@ export function onSirenTimer(
         siren,
         { wifi: false, lora: true },
       );
+    case "wifiDetailsRepeat":
+      return unchanged(slice);
     case "settingsRepeat":
       if (flight?.slowRepeatAt === undefined || flight.slowRepeatAt > now) return unchanged(slice);
       return transmit(

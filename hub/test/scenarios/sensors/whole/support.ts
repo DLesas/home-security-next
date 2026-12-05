@@ -26,6 +26,7 @@ import {
   Direction,
   MaxPacketLength,
   type Message,
+  type MessageOf,
   MessageType,
   NO_BINDING,
   nodeSha256,
@@ -225,7 +226,12 @@ export class Siren extends Device {
    * A report (§6): off, the version it holds, `reason`, naming the last command it acted on (the
    * last taken, unless `acted` says otherwise).
    */
-  report(reason: number = SirenReportReason.Regular, version = 1, acted?: number): Uint8Array {
+  report(
+    reason: number = SirenReportReason.Regular,
+    version = 1,
+    acted?: number,
+    wifi?: MessageOf<typeof MessageType.SirenReport>["wifi"],
+  ): Uint8Array {
     const message: Message = {
       type: MessageType.SirenReport,
       settingsVersion: version,
@@ -242,6 +248,7 @@ export class Siren extends Device {
       cellBatteryCode: 0,
       temperatureCelsius: 20,
       reason,
+      ...(wifi === undefined ? {} : { wifi }),
     };
     const bytes = sealFrom(
       this.key,
@@ -298,7 +305,8 @@ export class Gateway extends Device {
     return bytes;
   }
 
-  hello(): Uint8Array {
+  /** Starts a session, with optional D151 Wi-Fi version fields. */
+  hello(wifi?: MessageOf<typeof MessageType.Hello>["wifi"]): Uint8Array {
     this.#randoms += 1;
     this.#random = new Uint8Array(8).fill(this.#randoms).map((b, i) => (b * 31 + i) & 0xff);
     this.#session = undefined;
@@ -309,6 +317,7 @@ export class Gateway extends Device {
         gatewayRandom: this.#random,
         firmwareVersion: { major: 1, minor: 0, patch: 0 },
         settingsVersion: 0,
+        ...(wifi === undefined ? {} : { wifi }),
       },
       NO_BINDING,
     );

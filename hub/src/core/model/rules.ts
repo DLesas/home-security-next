@@ -515,7 +515,7 @@ export const DEFAULT_RULES: HubRules = {
     wifiPathLostMs: 70 * SECOND,
     loraPathLostMs: 630 * SECOND,
     loraOnlyPaceAirtimes: 200,
-    loraOnlyReportBytes: 28,
+    loraOnlyReportBytes: 30,
     loraOnlySilenceMinExtraMs: 10 * SECOND,
     loraOnlySilenceExtraFraction: 0.1,
   },

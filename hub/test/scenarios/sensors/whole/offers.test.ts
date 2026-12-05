@@ -104,14 +104,16 @@ function beat(replyWanted: boolean, version = 1): Message {
   });
 }
 
-function query(): Message {
+/** Asks for the next update, as older and newer sensor firmware do. */
+function query(wifiVersion?: number): Message {
   return {
     type: MessageType.UpdateQuery,
     imageId: new Uint8Array(8),
     held: UpdateHolding.Nothing,
     bytesHeld: 0,
     batteryCode: 200,
-    flags: { hasWifiDetails: true, externalPower: false },
+    flags: { hasWifiDetails: wifiVersion !== 0, externalPower: false },
+    ...(wifiVersion === undefined ? {} : { wifiVersion }),
   };
 }
 
@@ -126,6 +128,71 @@ function lastOffer(device: { readonly took: readonly Message[] }) {
 }
 
 describe("a sensor's offers", () => {
+  test("a stale query gets only Wi-Fi details before the next query gets the waiting offer", async () => {
+    const hub = await RekeyHub.create({ seed: rollout });
+    const front = sensor(hub, 0);
+    expect(
+      hub.command({
+        kind: "siteWifi",
+        name: "test-network",
+        password: "test-password-1",
+      })?.ok,
+    ).toBe(true);
+    hub.advance(5 * SECOND);
+    hub.radio(front.packet(beat(true)));
+    const before = front.took.length;
+    hub.radio(front.packet(query(0)));
+    expect(front.took.slice(before).map(({ type }) => type)).toEqual([MessageType.WifiDetails]);
+    expect(front.took.at(-1)).toMatchObject({ version: 1 });
+    const tx = hub.records.flatMap((record) =>
+      record.kind === "tx" && record.row.type === MessageType.WifiDetails ? [record.row] : [],
+    );
+    expect(tx.map(({ body }) => body)).toEqual([Uint8Array.of(1)]);
+    hub.radio(front.packet(query(1)));
+    expect(front.took.slice(before).map(({ type }) => type)).toEqual([
+      MessageType.WifiDetails,
+      MessageType.UpdateOffer,
+    ]);
+    expect(lastOffer(front)?.action).toBe(UpdateAction.JoinWifiAndFetch);
+    expect(hub.reports).toEqual([]);
+  });
+
+  test("a stale sensor with no update waiting receives no Wi-Fi details", async () => {
+    const hub = await RekeyHub.create();
+    const front = sensor(hub, 0);
+    expect(
+      hub.command({
+        kind: "siteWifi",
+        name: "test-network",
+        password: "test-password-1",
+      })?.ok,
+    ).toBe(true);
+    hub.advance(5 * SECOND);
+    hub.radio(front.packet(beat(true)));
+    const before = front.took.length;
+    hub.radio(front.packet(query(0)));
+    expect(front.took.slice(before).map(({ type }) => type)).toEqual([MessageType.UpdateOffer]);
+    expect(lastOffer(front)?.action).toBe(UpdateAction.Nothing);
+  });
+
+  test("a query without a Wi-Fi version still receives its waiting offer", async () => {
+    const hub = await RekeyHub.create({ seed: rollout });
+    const front = sensor(hub, 0);
+    expect(
+      hub.command({
+        kind: "siteWifi",
+        name: "test-network",
+        password: "test-password-1",
+      })?.ok,
+    ).toBe(true);
+    hub.advance(5 * SECOND);
+    hub.radio(front.packet(beat(true)));
+    const before = front.took.length;
+    hub.radio(front.packet(query()));
+    expect(front.took.slice(before).map(({ type }) => type)).toEqual([MessageType.UpdateOffer]);
+    expect(lastOffer(front)?.action).toBe(UpdateAction.JoinWifiAndFetch);
+  });
+
   test("the reply flag and the heartbeat rule follow firmware's offerWaiting, both ways", async () => {
     const hub = await RekeyHub.create({ seed: rollout });
     const front = sensor(hub, 0);

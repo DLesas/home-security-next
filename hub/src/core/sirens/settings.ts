@@ -169,7 +169,7 @@ export function switchedSettings(
 
 /**
  * P, the report pace on LoRa alone (section 8, "Silence"; §7): the larger of the report interval
- * and 200 × the airtime of a 28-byte report at the sending rate, milliseconds. A rate this version
+ * and 200 × the airtime of a 30-byte report at the sending rate, milliseconds. A rate this version
  * does not know counts as the slowest, DR0, so silence is never judged early.
  */
 export function paceMs(ctx: Context, settings: SirenSettings): Result<number, CoreFault> {

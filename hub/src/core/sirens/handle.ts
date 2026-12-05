@@ -9,13 +9,15 @@
  */
 import { ok } from "neverthrow";
 import { MessageType, Role, SirenAction } from "@hsn/protocol";
+import { reportedWifi, siteRow, wifiDetails, wifiUpdateNeeded } from "../site/view.ts";
+import type { DeviceId } from "../model/ids.ts";
 import type { Context, Handler } from "../model/handler.ts";
 import type { DomainMessage, Internal } from "../model/messages.ts";
 import { TxOutcome } from "../model/rows.ts";
 import { onBoot, onDeviceAdded, onSettingsRequest, onSiteMove } from "./devices.ts";
-import { type Changing, each, secondsUntil, then, txRecord, unchanged } from "./out.ts";
+import { after, type Changing, each, secondsUntil, then, txRecord, unchanged } from "./out.ts";
 import { onHeardCopy, onSirenPacket, reportNowIfOwed } from "./reports.ts";
-import { command, issue, resumePoints, transmit } from "./send.ts";
+import { bestGateway, command, issue, recentSockets, resumePoints, transmit } from "./send.ts";
 import type { SirensSlice } from "./state.ts";
 import { onSirenTimer, settlePaths } from "./tick.ts";
 import { withTimers } from "./timers.ts";
@@ -97,6 +99,70 @@ function recordOutcome(
   }));
 }
 
+/** Schedules a known stale siren, or cancels its repeat once it reports the outcome. */
+function scheduleWifi(
+  slice: SirensSlice,
+  ctx: Context,
+  siren: DeviceId,
+  changed: boolean,
+): SirensSlice {
+  const entry = slice.sirens.get(siren);
+  if (entry === undefined || entry.removing) return slice;
+  const needed = wifiUpdateNeeded(siteRow(ctx.view), ctx.view.site.wifiReports.get(siren));
+  const wifiDetailsAt = needed
+    ? changed
+      ? ctx.now.mono
+      : (entry.wifiDetailsAt ?? ctx.now.mono)
+    : undefined;
+  return wifiDetailsAt === entry.wifiDetailsAt
+    ? slice
+    : {
+        ...slice,
+        sirens: new Map(slice.sirens).set(siren, { ...entry, wifiDetailsAt }),
+      };
+}
+
+/** Uses the settings retry pace and the siren's current paths once its command can be released. */
+function sendWifiDue(slice: SirensSlice, ctx: Context): Changing {
+  const now = ctx.now.mono;
+  const due = [...slice.sirens].filter(
+    ([, entry]) =>
+      entry.wifiDetailsAt !== undefined &&
+      entry.wifiDetailsAt <= now &&
+      !entry.removing &&
+      entry.inFlight?.purpose !== "sirenCommand",
+  );
+  if (due.length === 0) return unchanged(slice);
+  const rules = ctx.deps.rules;
+  const site = siteRow(ctx.view);
+  return each(
+    slice,
+    due.map(([siren]) => siren),
+    (current, siren) => {
+      const entry = current.sirens.get(siren);
+      if (entry === undefined) return unchanged(current);
+      const message = wifiUpdateNeeded(site, ctx.view.site.wifiReports.get(siren))
+        ? wifiDetails(site)
+        : undefined;
+      const next = {
+        ...current,
+        sirens: new Map(current.sirens).set(siren, {
+          ...entry,
+          wifiDetailsAt:
+            message === undefined ? undefined : after(now, rules.siteMove.sirenSettingsRepeatMs),
+        }),
+      };
+      if (
+        message === undefined ||
+        (recentSockets(entry, now, rules.sirens.wifiSocketWindowMs).length === 0 &&
+          bestGateway(current, entry, now, rules.sirens.bestGatewayWindowMs) === undefined)
+      )
+        return unchanged(next);
+      return issue(next, ctx, siren, { purpose: "wifiDetails", message }, undefined);
+    },
+  );
+}
+
 function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
   switch (message.kind) {
     case "boot":
@@ -132,7 +198,13 @@ function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
       return unchanged({ ...slice, sirens, retiredVersions });
     }
     case "accepted":
-      return message.role === Role.Siren ? onSirenPacket(slice, ctx, message) : unchanged(slice);
+      return message.role !== Role.Siren
+        ? unchanged(slice)
+        : onSirenPacket(slice, ctx, message).map((heard) =>
+            message.newest && reportedWifi(message) !== undefined
+              ? { ...heard, slice: scheduleWifi(heard.slice, ctx, message.device, false) }
+              : heard,
+          );
     case "rejected":
       return message.copy === undefined
         ? unchanged(slice)
@@ -141,6 +213,14 @@ function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
       return onIntent(slice, ctx, message);
     case "sirenSettingsRequest":
       return onSettingsRequest(slice, ctx, message);
+    case "answer":
+      if (message.siteWifiChanged !== true) return unchanged(slice);
+      return unchanged(
+        [...slice.sirens.keys()].reduce(
+          (current, siren) => scheduleWifi(current, ctx, siren, true),
+          slice,
+        ),
+      );
     case "siteMove":
       return onSiteMove(slice, ctx, message);
     case "gatewayUp": {
@@ -212,7 +292,19 @@ function route(slice: SirensSlice, message: Internal, ctx: Context): Changing {
  * made again from the sirens.
  */
 export const handleSirens: Handler<"sirens"> = (slice, message, ctx) =>
-  then(route(slice, message, ctx), (routed) => sendWaitingOffers(routed, ctx)).andThen((changed) =>
+  then(
+    then(route(slice, message, ctx), (routed) =>
+      routed === slice &&
+      !(
+        message.kind === "timer" &&
+        message.key.module === "sirens" &&
+        message.key.kind === "wifiDetailsRepeat"
+      )
+        ? unchanged(routed)
+        : sendWifiDue(routed, ctx),
+    ),
+    (routed) => sendWaitingOffers(routed, ctx),
+  ).andThen((changed) =>
     changed.slice === slice
       ? ok(changed)
       : then(ok(changed), (current) => settlePaths(current, ctx)).map((settled) => ({

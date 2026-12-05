@@ -340,6 +340,8 @@ export class Home {
         moveSwitchedMono: null,
         wifiName: new Uint8Array(),
         wifiPassword: new Uint8Array(),
+        wifiVersion: 0,
+        wifiFailedDevices: new Uint8Array(),
         countdownDefaultS: 30,
         autoStopS,
         replyPowerDbm: 22,

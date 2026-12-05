@@ -18,6 +18,8 @@ import { type DeviceId, deviceId } from "../model/ids.ts";
 import type { HubRules } from "../model/rules.ts";
 import type { HubState } from "../model/state.ts";
 import type { Now } from "../model/time.ts";
+import { siteRow, wifiUpdateNeeded } from "../site/view.ts";
+import { UpdateHeld } from "../model/rows.ts";
 import { INSTALLING_STATES, type SessionGranted, sessionGrantedOf } from "./codes.ts";
 import { decide, sessionOf, workingRole } from "./decide.ts";
 import { actionOf, alreadyTold } from "./deliver.ts";
@@ -36,6 +38,14 @@ export function offerWaiting(view: HubState, rules: HubRules, now: Now, device: 
   if (entry === undefined || workingRole(view, device) !== Role.Sensor) return false;
   if (entry.discard) return true;
   const decision = decide(slice, { view, rules, now }, device, "radio");
+  // A sensor without Wi-Fi still needs to query when the site can supply it.
+  if (
+    decision.kind === "wait" &&
+    decision.held === UpdateHeld.NeedsPhone &&
+    wifiUpdateNeeded(siteRow(view), view.site.wifiReports.get(device))
+  ) {
+    return true;
+  }
   const action = actionOf(decision);
   if (action === UpdateAction.Nothing || action === UpdateAction.KeepAndWait) return false;
   return !alreadyTold(entry.told, action, sessionOf(entry, now));

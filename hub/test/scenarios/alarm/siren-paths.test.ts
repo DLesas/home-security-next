@@ -92,7 +92,7 @@ describe("losing a path (D73)", () => {
     expect(h.decisions("siren_lora_lost")).toEqual([]);
   });
 
-  test("D52: on LoRa alone at DR2 its pace is 82.4 s and it is still never silent", () => {
+  test("D52: on LoRa alone a legacy DR2 siren reporting every 82.4 s is never silent", () => {
     const h = new Home({ sensors: armedFront, sirens: [{ name: "hall", sendRate: 2 }] });
     h.wifiDown("hall");
     h.advance(3_600_000);

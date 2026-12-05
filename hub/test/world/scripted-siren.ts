@@ -52,7 +52,7 @@ const FIFTEEN_SECONDS = 15;
 const STARTED_LORA_AFTER = 30 * SECOND;
 /** Routine LoRa reports are paced to half the site channel's hourly 1 %: 200 × airtime (§2, §7). */
 const PACE_AIRTIMES = 200;
-/** A report packet: 9 clear bytes, type, a 10-byte body, the 8-byte tag (§3, §6). */
+/** This scripted legacy siren sends a 10-byte report body without the D151 fields. */
 const REPORT_PACKET_BYTES = 28;
 const RESET_CAUSE = { powerOn: 1, softwareReset: 3 } as const;
 const COUNTER_LOW = 0xffff;
