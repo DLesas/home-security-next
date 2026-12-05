@@ -78,7 +78,10 @@ describe("migration 2 on an M1a database (section 4)", () => {
     const siteColumns = store.db
       .query<{ name: string }, []>("SELECT name FROM pragma_table_info('site')")
       .all();
-    expect(siteColumns).toHaveLength(19);
+    expect(siteColumns.map((column) => column.name).slice(19)).toEqual([
+      "wifi_version",
+      "wifi_failed_devices",
+    ]);
     const keyColumns = store.db
       .query<{ name: string }, []>("SELECT name FROM pragma_table_info('hub_keys')")
       .all()

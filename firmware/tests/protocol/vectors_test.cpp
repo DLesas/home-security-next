@@ -246,6 +246,20 @@ void check_message_file(VectorFile& file) {
   }
 }
 
+/** Wi-Fi details use the shared packet vectors and a set of malformed bodies. */
+void check_wifi_details(VectorFile& file) {
+  check_message_file(file);
+  for (const json& item : file.section("invalid")) {
+    INFO(name_of(item));
+    const Bytes plaintext = hex_of(item, "plaintext");
+    REQUIRE(!plaintext.empty());
+    CHECK(plaintext.front() == protocol::message_type::wifi_details);
+    const Error error =
+        protocol::decode_message(plaintext.front(), view(plaintext).subspan(1), [](const auto&) {});
+    CHECK(error_name(error) == item.at("error").get<std::string>());
+  }
+}
+
 std::string sha256_hex(const Bytes& bytes) {
   REQUIRE(psa_crypto_init() == PSA_SUCCESS);
   std::array<std::uint8_t, 32> digest{};
@@ -713,13 +727,10 @@ void check_pairing_data(VectorFile& file) {
     REQUIRE(size.ok());
     if (item.at("canonical").get<bool>()) {
       CHECK(to_hex(protocol::ByteView(out.data(), size.value())) == to_hex(view(bytes)));
-    } else if (!expected.contains("wifiVersion")) {
-      // The frozen legacy vector calls all three trailing bytes unknown. D151 gives the first
-      // one meaning and still skips the rest.
+    } else {
       REQUIRE(bytes.size() > size.value());
       CHECK(to_hex(protocol::ByteView(out.data(), size.value())) ==
             to_hex(view(bytes).first(size.value())));
-      expected["wifiVersion"] = bytes[size.value()];
     }
     CHECK(to_json(decoded) == expected);
   }
@@ -847,6 +858,7 @@ const std::map<std::string, Handler>& handlers() {
       {"update-status.json", check_message_file},
       {"update-offer.json", check_message_file},
       {"key-change.json", check_message_file},
+      {"wifi-details.json", check_wifi_details},
       {"transfer-frames.json", check_transfer_frames},
       {"image-header.json", check_image_header},
       {"ble-update-session.json", check_ble_session},
@@ -976,6 +988,10 @@ TEST_CASE("vectors: setup-messages.json") {
   run_files(check_setup_messages);
 }
 
+TEST_CASE("vectors: Wi-Fi details") {
+  run_files(check_wifi_details);
+}
+
 TEST_CASE("vectors: pairing-data.json") {
   run_files(check_pairing_data);
 }
@@ -1007,9 +1023,10 @@ TEST_CASE("vectors: ble-update-session.json") {
 TEST_CASE("vectors: every handler has a test case") {
   // A handler added to the map must also get a TEST_CASE above.
   const std::set<Handler> run = {
-      check_message_file,   check_rejected_packets, check_counters,     check_cobs,
-      check_setup_messages, check_pairing_data,     check_time_on_air,  check_units,
-      check_started_update, check_transfer_frames,  check_image_header, check_ble_session};
+      check_message_file, check_wifi_details,   check_rejected_packets, check_counters,
+      check_cobs,         check_setup_messages, check_pairing_data,     check_time_on_air,
+      check_units,        check_started_update, check_transfer_frames,  check_image_header,
+      check_ble_session};
   for (const auto& entry : handlers()) {
     CHECK_MESSAGE(run.count(entry.second) != 0, entry.first << " has no test case");
   }

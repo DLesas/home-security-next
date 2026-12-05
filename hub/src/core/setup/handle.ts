@@ -65,7 +65,7 @@ import {
   siteForPairing,
 } from "./provision.ts";
 import type { Asker, Exchange, Identity, SetupSlice, SitePairing, UsbBoard } from "./state.ts";
-import { siteRow } from "../site/view.ts";
+import { siteRow, siteWifiVersion } from "../site/view.ts";
 import { belonging } from "./view.ts";
 import { keptPlan, keyWrites } from "./kept.ts";
 import { keptRow, onPairRequest } from "./pair.ts";
@@ -150,6 +150,7 @@ function sitePairing(ctx: Context): SitePairing {
     rateMask: site.rateMask,
     wifiName: site.wifiName,
     wifiPassword: site.wifiPassword,
+    wifiVersion: siteWifiVersion(site),
   };
 }
 

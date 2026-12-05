@@ -63,6 +63,7 @@ export interface SitePairing {
   readonly rateMask: number;
   readonly wifiName: Uint8Array;
   readonly wifiPassword: Uint8Array;
+  readonly wifiVersion: number;
 }
 
 /**

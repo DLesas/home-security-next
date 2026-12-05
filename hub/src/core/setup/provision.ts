@@ -106,6 +106,7 @@ export function pairingData(
     allowedDataRateMask: site.rateMask,
     wifiName: site.wifiName,
     wifiPassword: site.wifiPassword,
+    wifiVersion: site.wifiVersion,
   };
 }
 

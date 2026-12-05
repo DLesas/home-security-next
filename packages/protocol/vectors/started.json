@@ -108,6 +108,44 @@
       "nonce": "c5b4a392000200000000000000",
       "associatedData": "10c5b4a39202000000a0a1a2a3a4a5a6a7b0b1b2b3b4b5b6b7",
       "packet": "10c5b4a39202000000386ea5a030af2e9c6db3e12f255c56f9e5"
+    },
+    {
+      "name": "gateway started with a Wi-Fi version, on its connection",
+      "canonical": true,
+      "key": "202122232425262728292a2b2c2d2e2f",
+      "direction": 0,
+      "address": 2460202181,
+      "counter": 43,
+      "binding": "a0a1a2a3a4a5a6a7b0b1b2b3b4b5b6b7",
+      "maxLength": 1024,
+      "messageType": 5,
+      "fields": {
+        "role": 3,
+        "firmwareVersion": {
+          "major": 1,
+          "minor": 0,
+          "patch": 0
+        },
+        "resetCause": 3,
+        "lastFatalError": 0,
+        "settingsVersion": 1,
+        "image": {
+          "flags": {
+            "onTrial": false,
+            "rolledBack": false
+          },
+          "failedVersion": {
+            "major": 0,
+            "minor": 0,
+            "patch": 0
+          },
+          "wifiVersion": 7
+        }
+      },
+      "plaintext": "0503010000030000010000000007",
+      "nonce": "c5b4a392002b00000000000000",
+      "associatedData": "10c5b4a3922b000000a0a1a2a3a4a5a6a7b0b1b2b3b4b5b6b7",
+      "packet": "10c5b4a3922b0000003d8ec9458a322834ff34822778a8acd370d6e877a61b"
     }
   ]
 }

@@ -5,7 +5,7 @@
  * routing rules of section 8 which gateways heard which devices.
  */
 import { type KeyChanges, NO_KEY_CHANGES } from "../intake/view.ts";
-import type { SendCounter } from "@hsn/protocol";
+import type { MessageOf, MessageType, SendCounter } from "@hsn/protocol";
 import type { LinkKind } from "../model/events.ts";
 import type { BootId, DeviceId, LinkId, SendRef, RequestId } from "../model/ids.ts";
 import type { RadioPurpose } from "../model/messages.ts";
@@ -28,6 +28,7 @@ export interface ClockMapping {
 export interface Session {
   readonly link: LinkId;
   readonly linkKind: LinkKind;
+  readonly wifi?: NonNullable<MessageOf<typeof MessageType.Hello>["wifi"]>;
   readonly gatewayRandom: Uint8Array;
   readonly hubRandom: Uint8Array;
   /** The session value: gateway random followed by hub random (§4, "Bindings"). */

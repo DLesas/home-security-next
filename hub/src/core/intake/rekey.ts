@@ -253,8 +253,9 @@ export function keyChangedDevice(message: Internal): DeviceId | undefined {
 /**
  * A packet's body as its `tx` row keeps it (section 6: the plaintext after the type byte), with a
  * Key change's new key zeroed, as a Provision's key is in `usb_sent` (section 6): a key is never in
- * a record (D141).
+ * a record (D141). Wi-Fi details retain only their version (D151).
  */
 export function recordedBody(type: number, body: Uint8Array): Uint8Array {
+  if (type === MessageType.WifiDetails) return body.slice(0, 1);
   return type === MessageType.KeyChange ? new Uint8Array(body.length) : body;
 }

@@ -88,6 +88,11 @@ export const site = sqliteTable("site", {
   sirenPowerDbm: integer("siren_power_dbm").notNull(),
   retentionRoutineDays: integer("retention_routine_days").notNull(),
   retentionEventDays: integer("retention_event_days").notNull(),
+  // D151, migration 4.
+  wifiVersion: integer("wifi_version").notNull().default(0),
+  wifiFailedDevices: bytes("wifi_failed_devices")
+    .notNull()
+    .default(sql`X''`),
 });
 
 export const sensorConfig = sqliteTable("sensor_config", {

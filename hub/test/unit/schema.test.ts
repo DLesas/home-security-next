@@ -34,7 +34,7 @@ const EXPECTED: Readonly<Record<string, { columns: string; key: string; rowid?: 
       "channel rate_mask move_id move_stage move_channel move_rate move_actor move_requested_ms " +
       "move_forced move_switched_boot move_switched_mono wifi_name wifi_password " +
       "countdown_default_s auto_stop_s reply_power_dbm siren_power_dbm retention_routine_days " +
-      "retention_event_days",
+      "retention_event_days wifi_version wifi_failed_devices",
     key: "",
   },
   sensor_config: {

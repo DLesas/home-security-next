@@ -19,6 +19,7 @@
  * - A start restores the notifications and reads of the last 7 days from the snapshot, so what is
  *   unread survives a restart.
  */
+import { WIFI_NOT_JOINED } from "../site/view.ts";
 import { err, ok, type Result } from "neverthrow";
 import {
   type AppError,
@@ -38,6 +39,7 @@ import type { Context, Handled, Handler } from "../model/handler.ts";
 import {
   type ClientId,
   type DeviceId,
+  deviceId,
   modeId,
   type PersonId,
   personId,
@@ -177,8 +179,10 @@ function raise(slice: NotifySlice, ctx: Context, raising: Raising): Step {
       recipients: recipientBytes(people),
       detail: raising.detail,
     };
-    // Critical: written now by notify (section 7); everything else with the routine batch.
-    const durability: Durability = classified.critical ? "now" : "routine";
+    // Commit a Wi-Fi failure notice with the site's persistent deduplication marker.
+    // Other notices are written now only when critical (section 7).
+    const durability: Durability =
+      classified.critical || raising.kind === WIFI_NOT_JOINED ? "now" : "routine";
     const raised: Raised = {
       row,
       category: classified.category,
@@ -238,6 +242,12 @@ function happenedDetail(
   return at === undefined ? null : eventAtDetail(at);
 }
 
+/** Gets the device id from a Wi-Fi failure record's device and version detail. */
+function wifiFailureDevice(detail: string | null): DeviceId | null {
+  const id = Number(detail?.match(/^\{"device":(\d+),"version":\d+\}$/)?.[1]);
+  return Number.isInteger(id) && id > 0 && id <= 0xffffffff ? deviceId(id) : null;
+}
+
 /** A record on its way to audit: decisions and the disk's hub events may raise a notification. */
 function onRecord(slice: NotifySlice, ctx: Context, record: AuditRecord): Step {
   if (record.kind === "decision") {
@@ -263,7 +273,7 @@ function onRecord(slice: NotifySlice, ctx: Context, record: AuditRecord): Step {
     if (classified === undefined) return unchanged(slice);
     return raise(slice, ctx, {
       kind: record.row.code,
-      device: null,
+      device: record.row.code === WIFI_NOT_JOINED ? wifiFailureDevice(record.row.detail) : null,
       cause: record.row.seq,
       classified,
       people: undefined,

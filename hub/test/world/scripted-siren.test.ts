@@ -116,7 +116,7 @@ describe("the scripted siren", () => {
     expect(s.reports.filter((r) => r.path === "lora")).toHaveLength(2);
   });
 
-  test("§7: at DR0 its regular LoRa reports keep 200 × a report's airtime apart (329.4 s)", () => {
+  test("§7: at DR0 its legacy LoRa reports keep 200 × a report's airtime apart (329.3 s)", () => {
     const s = new ScriptedSiren({
       key: KEY,
       address: ADDRESS,

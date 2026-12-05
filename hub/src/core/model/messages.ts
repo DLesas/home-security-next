@@ -438,7 +438,13 @@ export type DomainMessage =
     } & Requested)
   | ({ readonly kind: "usbEraseRequest"; readonly link: LinkId } & Requested)
   /** The module that handled a request gives its answer back to control. */
-  | { readonly kind: "answer"; readonly request: RequestId; readonly reply: ControlReply }
+  | {
+      readonly kind: "answer";
+      readonly request: RequestId;
+      readonly reply: ControlReply;
+      /** The site wrote a changed Wi-Fi version in this step (D151). */
+      readonly siteWifiChanged?: true;
+    }
 
   // site (module 9): the site move of D115 (section 8, "Changing the site's channel or rate").
   /** The move's stage and target, whenever they change; sensors, gateways and sirens act on it. */
@@ -566,6 +572,11 @@ export type DomainMessage =
    * settings are (strictly higher counter), `gateways` inside the session (m3-updates section 5).
    * `answers` is the sensor packet it is bound to, when there is one.
    */
+  | {
+      readonly kind: "sensorWifiDetails";
+      readonly device: DeviceId;
+      readonly answers: { readonly counter: number; readonly record: Seq };
+    }
   | {
       readonly kind: "updateOffer";
       readonly device: DeviceId;

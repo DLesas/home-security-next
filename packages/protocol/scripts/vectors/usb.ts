@@ -112,7 +112,7 @@ function cobsFile(): JsonObject {
 
 const signingKey = signingPublicKey(signingPrivateKey);
 
-const pairing: PairingData = {
+const legacyPairing: PairingData = {
   address: sensor.address,
   key: sensor.key,
   hubIdentity: hubIdentity(signingKey),
@@ -122,6 +122,8 @@ const pairing: PairingData = {
   wifiName: wifiBytes("home"),
   wifiPassword: wifiBytes("correct horse battery"),
 };
+
+const pairing = { ...legacyPairing, wifiVersion: 1 };
 
 /** A case's name, its value, and for decode-only cases the bytes sent after its fields. */
 type DecodeCase<T> = readonly [name: string, value: T, extraBytes?: Uint8Array];
@@ -142,9 +144,10 @@ function validBytes<T>(
 
 const pairingCases: readonly DecodeCase<PairingData>[] = [
   ["sensor pairing", pairing],
+  ["legacy sensor pairing without a Wi-Fi version", legacyPairing],
   [
     "no Wi-Fi details",
-    { ...pairing, wifiName: new Uint8Array(0), wifiPassword: new Uint8Array(0) },
+    { ...pairing, wifiName: new Uint8Array(0), wifiPassword: new Uint8Array(0), wifiVersion: 0 },
   ],
   [
     "longest Wi-Fi name and password, the name typed with multi-byte characters",
@@ -167,9 +170,9 @@ const pairingCases: readonly DecodeCase<PairingData>[] = [
     { ...pairing, hubIdentity: fromHex("0000000000000000") },
   ],
   [
-    "sensor pairing with three bytes after the Wi-Fi password, which decoding ignores",
+    "sensor pairing with two bytes after the Wi-Fi version, which decoding ignores",
     pairing,
-    fromHex("01ff00"),
+    fromHex("ff00"),
   ],
 ];
 

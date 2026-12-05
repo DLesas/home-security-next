@@ -129,6 +129,7 @@ function sitePairing(ctx: Context): SitePairing {
     rateMask: site.rateMask,
     wifiName: site.wifiName,
     wifiPassword: site.wifiPassword,
+    wifiVersion: site.wifiVersion,
   };
 }
 

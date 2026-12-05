@@ -4,11 +4,7 @@ import { type BlockCipher, type BlockCipherFactory, nodeAes128 } from "../crypto
 import { createAesCcm } from "../crypto/ccm.ts";
 import { decodeMessage, encodeMessage, type Message } from "../messages/message.ts";
 import { MessageType, messageDirection } from "../messages/messageType.ts";
-import {
-  decodeStartedImage,
-  encodeStartedWithImage,
-  type StartedImage,
-} from "../messages/started.ts";
+import { encodeStartedWithImage, type StartedImage } from "../messages/started.ts";
 import { fail, ok, type Result } from "../result.ts";
 import { isValidBindingLength } from "./binding.ts";
 import {
@@ -153,9 +149,8 @@ export function openPacket(packet: Uint8Array, options: OpenOptions): Result<Ope
   if (message.value.type !== MessageType.Started) {
     return ok({ header: header.value, message: message.value });
   }
-  const image = decodeStartedImage(plaintext);
-  if (!image.ok) return image;
-  return image.value === null
+  const image = message.value.image;
+  return image === undefined
     ? ok({ header: header.value, message: message.value })
-    : ok({ header: header.value, message: message.value, startedImage: image.value });
+    : ok({ header: header.value, message: message.value, startedImage: image });
 }

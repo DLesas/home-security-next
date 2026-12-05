@@ -584,6 +584,26 @@ const cases: readonly Case[] = [
     },
   },
   {
+    name: "Wi-Fi details bound to the sensor query",
+    message: {
+      type: MessageType.WifiDetails,
+      version: 2,
+      name: fromHex("6e"),
+      password: fromHex("70"),
+    },
+    key: sensorKey,
+    direction: Direction.FromHub,
+    address: SENSOR,
+    counter: 13,
+    binding: counterBinding(42),
+    expected: {
+      clear: "18" + "4d3c2b1a" + "0d000000",
+      nonce: "4d3c2b1a" + "01" + "0d000000" + "00000000",
+      aad: "18" + "4d3c2b1a" + "0d000000" + "2a000000",
+      plaintext: "86" + "02" + "016e" + "0170",
+    },
+  },
+  {
     name: "Removed bound to the sensor packet it answers",
     message: { type: MessageType.Removed },
     key: sensorKey,

@@ -43,6 +43,7 @@ import { settingsMessage } from "./settings.ts";
 import { resolveRequests } from "./transmit.ts";
 import type { GatewayEntry, GatewaysSlice, Session } from "./state.ts";
 import { safeSessionBinding, safeWelcomeBinding } from "../util/protocol-safe.ts";
+import { siteRow, wifiDetails, wifiRecord, wifiUpdateNeeded } from "../site/view.ts";
 
 type Hello = MessageOf<typeof MessageType.Hello>;
 type Accepted = Extract<Internal, { readonly kind: "accepted" }>;
@@ -67,6 +68,15 @@ function ownRef(slice: GatewaysSlice): {
 export function sendSettingsNow(slice: GatewaysSlice, device: DeviceId, ctx: Context): Outcome {
   const entry = slice.gateways.get(device);
   if (entry === undefined) return done(slice);
+  return onSessions(slice, entry, (s, current, session) => sendSettings(s, current, session, ctx));
+}
+
+/** Uses every session a gateway may be using, including those still awaiting proof. */
+function onSessions(
+  slice: GatewaysSlice,
+  entry: GatewayEntry,
+  deliver: (current: GatewaysSlice, entry: GatewayEntry, session: Session) => Outcome,
+): Outcome {
   const live = entry.live;
   const sessions = [
     ...(live === undefined ? [] : [live]),
@@ -75,8 +85,8 @@ export function sendSettingsNow(slice: GatewaysSlice, device: DeviceId, ctx: Con
   return sessions.reduce<Outcome>(
     (result, session) =>
       then(result, (s) => {
-        const current = s.gateways.get(device);
-        return current === undefined ? done(s) : sendSettings(s, current, session, ctx);
+        const current = s.gateways.get(entry.device);
+        return current === undefined ? done(s) : deliver(s, current, session);
       }),
     done(slice),
   );
@@ -92,7 +102,46 @@ export function sendSettings(
   session: Session,
   ctx: Context,
 ): Outcome {
-  const message = settingsMessage(entry.config, slice.site);
+  return sendSessionMessage(slice, entry, session, settingsMessage(entry.config, slice.site), ctx);
+}
+
+/** Sends the changed details on each compatible open gateway connection. */
+export function sendGatewayWifiNow(slice: GatewaysSlice, ctx: Context): Outcome {
+  return [...slice.gateways.values()].reduce<Outcome>(
+    (result, entry) =>
+      then(result, (s) =>
+        onSessions(s, entry, (current, gateway, session) =>
+          sendGatewayWifi(current, gateway, session, ctx),
+        ),
+      ),
+    done(slice),
+  );
+}
+
+/** Sends the current version after Welcome or a site change when this session needs it. */
+function sendGatewayWifi(
+  slice: GatewaysSlice,
+  entry: GatewayEntry,
+  session: Session,
+  ctx: Context,
+): Outcome {
+  if (session.wifi === undefined) return done(slice);
+  const site = siteRow(ctx.view);
+  if (!wifiUpdateNeeded(site, session.wifi)) return done(slice);
+  const message = wifiDetails(site);
+  return message === undefined
+    ? done(slice)
+    : sendSessionMessage(slice, entry, session, message, ctx);
+}
+
+/** Seals and records gateway settings or Wi-Fi details on the existing session path. */
+function sendSessionMessage(
+  slice: GatewaysSlice,
+  entry: GatewayEntry,
+  session: Session,
+  message: MessageOf<typeof MessageType.GatewaySettings | typeof MessageType.WifiDetails>,
+  ctx: Context,
+): Outcome {
   return sealToGateway(ctx, entry, message, session.binding, slice.keys).andThen((sealed) => {
     const { slice: refd, ref } = ownRef(withGateway(slice, sealed.entry));
     const send: Effect = {
@@ -104,14 +153,16 @@ export function sendSettings(
     };
     return Result.combine([
       sent(ctx, entry.device, message, sealed.counter, session.linkKind, TxOutcome.HandedToLink),
-      decision(ctx, {
-        kind: "gateway_settings",
-        device: entry.device,
-        cause: null,
-        value: entry.config.version,
-        detail: null,
-        durability: "routine",
-      }),
+      message.type === MessageType.WifiDetails
+        ? wifiRecord(ctx, "wifi_details_sent", entry.device, message.version)
+        : decision(ctx, {
+            kind: "gateway_settings",
+            device: entry.device,
+            cause: null,
+            value: entry.config.version,
+            detail: null,
+            durability: "routine",
+          }),
     ]).andThen((records) => done(refd, [...sealed.writes, send, ...records]));
   });
 }
@@ -218,6 +269,7 @@ export function handleHello(
     lastReceived: header.counter,
     openedAt: ctx.now.mono,
     clock: EMPTY_CLOCK,
+    ...(hello.wifi === undefined ? {} : { wifi: hello.wifi }),
   };
   const heard: GatewayEntry = {
     ...entry,
@@ -282,10 +334,14 @@ export function handleHello(
         acceptedMessage(hello, sealed.entry, link, kind, rx.seq, header.counter),
         ...made.value,
       ];
-      return sendSettings(timed, sealed.entry, session, ctx).map((settings) => ({
-        slice: settings.slice,
-        out: [...welcomed, ...settings.out],
-      }));
+      return then(done(timed, welcomed), (current) =>
+        then(sendSettings(current, sealed.entry, session, ctx), (configured) => {
+          const gateway = configured.gateways.get(entry.device);
+          return gateway === undefined
+            ? done(configured)
+            : sendGatewayWifi(configured, gateway, session, ctx);
+        }),
+      );
     },
   );
 }

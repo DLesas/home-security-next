@@ -471,6 +471,8 @@ describe("retention (section 6)", () => {
       moveSwitchedMono: null,
       wifiName: new Uint8Array(),
       wifiPassword: new Uint8Array(),
+      wifiVersion: 0,
+      wifiFailedDevices: new Uint8Array(),
       countdownDefaultS: 30,
       autoStopS: 300,
       replyPowerDbm: 22,

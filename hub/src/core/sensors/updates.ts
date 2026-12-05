@@ -38,6 +38,7 @@ import {
   withKeyChange,
 } from "../intake/view.ts";
 import { safeEncodeMessage } from "../util/protocol-safe.ts";
+import { siteRow, wifiDetails, wifiRecord } from "../site/view.ts";
 import { isFollowing, type Lora, replyRateFor } from "./answer.ts";
 import { isKnownRate } from "./radio.ts";
 import { decisionMessage, orFault, recordMessage } from "./records.ts";
@@ -283,10 +284,10 @@ export function onRemovingPacket(
   });
 }
 
-/** Firmware's Update offer for a sensor, in answer to the packet it names (m3-updates section 5). */
+/** Answers firmware's chosen query with an offer or the current Wi-Fi details. */
 export function onUpdateOffer(
   slice: SensorsSlice,
-  message: Extract<Internal, { kind: "updateOffer" }>,
+  message: Extract<Internal, { kind: "updateOffer" | "sensorWifiDetails" }>,
   ctx: Context,
 ): Step {
   const entry = slice.sensors.get(message.device);
@@ -300,17 +301,26 @@ export function onUpdateOffer(
   ) {
     return ok({ slice, out: [] });
   }
+  const outgoing = message.kind === "updateOffer" ? message.offer : wifiDetails(siteRow(ctx.view));
+  if (outgoing === undefined) return ok({ slice, out: [] });
   const named = namedOf(entry, undefined);
   return sendAnswer(ctx, slice, {
     entry,
-    message: message.offer,
+    message: outgoing,
     counter: answers.counter,
     arrival: answered.arrival,
     cause: answers.record,
     answeredType: MessageType.UpdateQuery,
     ...named,
     under: undefined,
-  }).map((sent) => ({ slice: sent.slice, out: sent.out }));
+  }).andThen((sent) =>
+    outgoing.type === MessageType.WifiDetails
+      ? wifiRecord(ctx, "wifi_details_sent", entry.device, outgoing.version).map((record) => ({
+          slice: sent.slice,
+          out: [...sent.out, record],
+        }))
+      : ok({ slice: sent.slice, out: sent.out }),
+  );
 }
 
 /**

@@ -23,7 +23,7 @@ import {
   handleSiteMove,
 } from "./lifecycle.ts";
 import { handleGatewayPacket } from "./packets.ts";
-import { handleLinkClosed, handleUnproven, sendRemoval } from "./sessions.ts";
+import { handleLinkClosed, handleUnproven, sendGatewayWifiNow, sendRemoval } from "./sessions.ts";
 import { handleRadioOut, handleSendFailed, handleTransmitTimeout } from "./transmit.ts";
 
 import { setGateway, siteSet, startSurvey } from "./survey.ts";
@@ -71,6 +71,7 @@ export const handleGateways: Handler<"gateways"> = (slice, message, ctx) => {
     case "gatewaySettingsRequest":
       return setGateway(slice, message, ctx);
     case "answer":
+      if (message.siteWifiChanged === true) return sendGatewayWifiNow(slice, ctx);
       return message.reply.ok && message.reply.result.kind === "siteSet"
         ? siteSet(slice, message.reply.result, ctx)
         : done(slice);

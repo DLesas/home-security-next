@@ -150,7 +150,8 @@ export type SensorMessage =
   | MessageOf<typeof MessageType.DisarmedNotice>
   | MessageOf<typeof MessageType.UpdateOffer>
   | MessageOf<typeof MessageType.KeyChange>
-  | MessageOf<typeof MessageType.Removed>;
+  | MessageOf<typeof MessageType.Removed>
+  | MessageOf<typeof MessageType.WifiDetails>;
 
 /** One packet to send to a sensor through a gateway. */
 export interface Outgoing {

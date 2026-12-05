@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 /** An M2 database (migrations 0 to 2) with one sensor and its key. */
-function m2Database(): string {
+function m2Database(wifiName = new Uint8Array()): string {
   const dir = tempDir("m2");
   removers.push(() => {
     dir.remove();
@@ -42,6 +42,11 @@ function m2Database(): string {
     `INSERT INTO devices VALUES (10, ${String(0x5e00000a)}, 1, 'door-10', x'00', 65536, 0, 2, 1, NULL)`,
   );
   db.run(`INSERT INTO device_keys VALUES (10, x'000102030405060708090a0b0c0d0e0f')`);
+  db.run(
+    `INSERT INTO site VALUES (1, 32, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL,
+      ?, X'', 30, 300, 22, 22, 30, 365)`,
+    [wifiName],
+  );
   db.close(true);
   return dir.path;
 }
@@ -61,12 +66,26 @@ function rollout(id: number, endedMs: number | null): string {
 }
 
 describe("migration 3 on an M2 database (the joint step 0)", () => {
-  test("is the journal's fourth, and runs alone on an M2 database", () => {
+  test("is the journal's fourth, and runs before later migrations on an M2 database", () => {
     expect(M3).toBe(3);
     const store = openTestStore(m2Database(), new TestClock());
-    expect(store.migrations.ran).toEqual([M3]);
+    expect(store.migrations.ran).toEqual(journal.entries.slice(M3).map((_, index) => M3 + index));
     store.db.close(true);
   });
+
+  test.each([
+    ["configured", new TextEncoder().encode("test-network"), 1],
+    ["empty", new Uint8Array(), 0],
+  ] as const)(
+    "migration 4 assigns the initial Wi-Fi version when the site is %s",
+    (_, name, version) => {
+      const store = openTestStore(m2Database(name), new TestClock());
+      expect(store.snapshot.site?.wifiName).toEqual(name);
+      expect(store.snapshot.site?.wifiVersion).toBe(version);
+      expect(store.snapshot.site?.wifiFailedDevices.length).toBe(0);
+      store.db.close(true);
+    },
+  );
 
   test("keeps the device key, with no key change pending", () => {
     const store = openTestStore(m2Database(), new TestClock());

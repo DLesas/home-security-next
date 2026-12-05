@@ -5,6 +5,7 @@
  * modules, with every message and effect kept, so a test sees what the other modules would get.
  * Other modules' messages (`accepted`, `rejected`, `radioOut`, `siteMove`) are put in by hand.
  */
+import { EMPTY_SITE_SLICE } from "../../../src/core/site/state.ts";
 import { nodeSha256 } from "@hsn/protocol";
 import { UNBUILT_CALENDAR } from "../../../src/shell/calendar/unbuilt.ts";
 import { EMPTY_M2_SNAPSHOT } from "../../../src/core/model/events.ts";
@@ -182,10 +183,11 @@ export function toHub(
  * The slices the link and gateway handlers read, including registry removal state.
  */
 function ownState(): HubState {
-  const own: Pick<HubState, "links" | "gateways" | "registry"> = {
+  const own: Pick<HubState, "links" | "gateways" | "registry" | "site"> = {
     links: EMPTY_LINKS_SLICE,
     registry: EMPTY_REGISTRY_SLICE,
     gateways: EMPTY_GATEWAYS_SLICE,
+    site: EMPTY_SITE_SLICE,
   };
   return own as HubState;
 }
@@ -277,6 +279,10 @@ export class Harness {
   }
 
   boot(snapshot: DurableSnapshot = snapshotWith()): ReturnType<Harness["input"]> {
+    this.state = {
+      ...this.state,
+      site: { ...EMPTY_SITE_SLICE, row: snapshot.site ?? EMPTY_SITE_SLICE.row },
+    };
     return this.input({
       kind: "boot",
       snapshot,
@@ -423,6 +429,8 @@ export function vectorSite(overrides: Partial<SiteRow> = {}): SiteRow {
     moveSwitchedMono: null,
     wifiName: new Uint8Array(),
     wifiPassword: new Uint8Array(),
+    wifiVersion: 0,
+    wifiFailedDevices: new Uint8Array(),
     countdownDefaultS: 30,
     autoStopS: 300,
     replyPowerDbm: 14,

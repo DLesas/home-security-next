@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  decodeMessage,
   type Direction,
   encodeMessage,
   fromHex,
@@ -108,6 +109,17 @@ describe("valid packet vectors read back through the library", () => {
     expect(c.associatedData).toBe(c.packet.slice(0, 18) + c.binding);
     if (c.canonical) expect(toHex(encodeMessage(message))).toBe(c.plaintext);
   });
+});
+
+const wifiInvalid = (
+  read("wifi-details.json") as {
+    invalid: { name: string; plaintext: string; error: string }[];
+  }
+).invalid;
+
+test.each(wifiInvalid.map((c) => [c.name, c] as const))("Wi-Fi details rejects %s", (_, c) => {
+  const decoded = decodeMessage(fromHex(c.plaintext));
+  expect<string | undefined>(decoded.ok ? undefined : decoded.error.code).toBe(c.error);
 });
 
 describe("rejected packet vectors are rejected with their error", () => {

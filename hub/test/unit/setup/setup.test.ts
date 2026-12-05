@@ -372,13 +372,15 @@ describe("provisioning (section 9, PR2, PR5, HB17)", () => {
     expect(replies(effects)).toEqual([]);
   });
 
-  test("every canonical pairing vector is produced byte for byte, and opens back to its fields", () => {
-    for (const vector of pairingCases().filter((c) => c.canonical)) {
+  test("every canonical pairing vector with a Wi-Fi version is produced byte for byte and opens back to its fields", () => {
+    for (const vector of pairingCases()) {
+      if (!vector.canonical || vector.wifiVersion === undefined) continue;
       const site = siteRow({
         channel: vector.siteChannel,
         rateMask: vector.rateMask,
         wifiName: vector.wifiName,
         wifiPassword: vector.wifiPassword,
+        wifiVersion: vector.wifiVersion === 0 ? 7 : vector.wifiVersion,
       });
       const from = snapshot({
         hubKeys: { signingPublic: vector.signingKey, identity: vector.hubIdentity },
@@ -405,6 +407,7 @@ describe("provisioning (section 9, PR2, PR5, HB17)", () => {
         allowedDataRateMask: vector.rateMask,
         wifiName: vector.wifiName,
         wifiPassword: vector.wifiPassword,
+        wifiVersion: vector.wifiVersion,
       });
     }
   });

@@ -270,6 +270,22 @@ const replyToLinkCheck: Message = {
   ...noMove,
 };
 
+const gatewayStartedCase = {
+  name: "gateway started, on its connection",
+  device: gateway,
+  counter: 2,
+  binding: session,
+  maxLength: link,
+  message: {
+    type: MessageType.Started,
+    role: Role.Gateway,
+    firmwareVersion: { major: 1, minor: 0, patch: 0 },
+    resetCause: 3,
+    lastFatalError: 0,
+    settingsVersion: 1,
+  },
+} satisfies PacketCase;
+
 export const packetCases: readonly PacketCase[] = [
   // Heartbeat (0x01)
   heartbeatCase,
@@ -487,19 +503,18 @@ export const packetCases: readonly PacketCase[] = [
       settingsVersion: 0,
     },
   },
+  gatewayStartedCase,
   {
-    name: "gateway started, on its connection",
-    device: gateway,
-    counter: 2,
-    binding: session,
-    maxLength: link,
+    ...gatewayStartedCase,
+    name: "gateway started with a Wi-Fi version, on its connection",
+    counter: 43,
     message: {
-      type: MessageType.Started,
-      role: Role.Gateway,
-      firmwareVersion: { major: 1, minor: 0, patch: 0 },
-      resetCause: 3,
-      lastFatalError: 0,
-      settingsVersion: 1,
+      ...gatewayStartedCase.message,
+      image: {
+        flags: { onTrial: false, rolledBack: false },
+        failedVersion: { major: 0, minor: 0, patch: 0 },
+        wifiVersion: 7,
+      },
     },
   },
 
@@ -532,6 +547,7 @@ export const packetCases: readonly PacketCase[] = [
       bytesHeld: 0x00050000,
       batteryCode: batteryCode(4200),
       flags: { hasWifiDetails: true, externalPower: true },
+      wifiVersion: 7,
     },
   },
   {
@@ -580,6 +596,34 @@ export const packetCases: readonly PacketCase[] = [
     },
     variation: {
       plaintext: fromHex("06" + "0000000000000000" + "00" + "00000000" + "78" + "fe"),
+    },
+  },
+
+  // Wi-Fi details (0x86)
+  {
+    name: "shortest Wi-Fi details, bound to a sensor query",
+    device: sensor,
+    counter: 40,
+    binding: counterBinding(300),
+    maxLength: radio,
+    message: {
+      type: MessageType.WifiDetails,
+      version: 1,
+      name: Uint8Array.of(0x6e),
+      password: new Uint8Array(),
+    },
+  },
+  {
+    name: "longest Wi-Fi details, unbound for a siren",
+    device: siren,
+    counter: 7100,
+    binding: NO_BINDING,
+    maxLength: radio,
+    message: {
+      type: MessageType.WifiDetails,
+      version: 255,
+      name: new Uint8Array(32).fill(0x6e),
+      password: new Uint8Array(64).fill(0x70),
     },
   },
 
@@ -662,7 +706,7 @@ export const packetCases: readonly PacketCase[] = [
     counter: 5000,
     binding: NO_BINDING,
     maxLength: link,
-    message: sirenReportWifi,
+    message: { ...sirenReportWifi, wifi: { held: 7, notJoined: 8 } },
   },
   sirenReportLoraCase,
   {
@@ -721,6 +765,7 @@ export const packetCases: readonly PacketCase[] = [
       gatewayRandom: laterGatewayRandoms[1],
       firmwareVersion: { major: 255, minor: 255, patch: 255 },
       settingsVersion: 255,
+      wifi: { held: 255, notJoined: 0 },
     },
   },
 

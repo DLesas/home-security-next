@@ -1,6 +1,17 @@
 /** Gateway messages, section 6: hello, welcome, settings, forwarding, transmitting, status. */
-import { fixedBytes, flagsByte, i16, i8, restOfBodyBetween, u16, u32, u8 } from "../codec/field.ts";
+import {
+  appended,
+  fixedBytes,
+  flagsByte,
+  i16,
+  i8,
+  restOfBodyBetween,
+  u16,
+  u32,
+  u8,
+} from "../codec/field.ts";
 import { layout } from "../codec/layout.ts";
+import { wifiVersions } from "./wifi.ts";
 import { MaxPacketLength, MIN_PACKET_LENGTH } from "../packet/header.ts";
 import { firmwareVersion } from "./common.ts";
 
@@ -16,6 +27,7 @@ export const helloLayout = layout([
   ["gatewayRandom", fixedBytes(CONNECTION_RANDOM_LENGTH)],
   ["firmwareVersion", firmwareVersion],
   ["settingsVersion", u8],
+  ["wifi", appended(wifiVersions)],
 ]);
 
 /** Body of welcome: 8 bytes. Bound to the hello's gateway random. */

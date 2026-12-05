@@ -18,6 +18,7 @@ const pairingFields = z.object({
   siteChannel: z.int(),
   allowedDataRateMask: z.int(),
   wifiName: hex,
+  wifiVersion: z.int().optional(),
   wifiPassword: hex,
 });
 
@@ -55,6 +56,7 @@ export interface PairingCase {
   readonly siteChannel: number;
   readonly rateMask: number;
   readonly wifiName: Uint8Array;
+  readonly wifiVersion: number | undefined;
   readonly wifiPassword: Uint8Array;
   readonly bytes: Uint8Array;
 }
@@ -70,6 +72,7 @@ export function pairingCases(): readonly PairingCase[] {
     siteChannel: c.fields.siteChannel,
     rateMask: c.fields.allowedDataRateMask,
     wifiName: fromHex(c.fields.wifiName),
+    wifiVersion: c.fields.wifiVersion,
     wifiPassword: fromHex(c.fields.wifiPassword),
     bytes: fromHex(c.bytes),
   }));

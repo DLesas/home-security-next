@@ -781,6 +781,7 @@ export const handleSensors: Handler<"sensors"> = (slice, message, ctx) => {
       return onMoveMark(slice, message.device, ctx, "followed", message.move);
     case "timer":
       return message.key.module === "sensors" ? onTimer(slice, message.key, ctx) : unchanged(slice);
+    case "sensorWifiDetails":
     case "updateOffer":
       return onUpdateOffer(slice, message, ctx);
     case "oldKeyPacket":

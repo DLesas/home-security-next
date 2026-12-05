@@ -48,12 +48,13 @@
         "flags": {
           "hasWifiDetails": true,
           "externalPower": true
-        }
+        },
+        "wifiVersion": 7
       },
-      "plaintext": "0611223344556677880100000500aa03",
+      "plaintext": "0611223344556677880100000500aa0307",
       "nonce": "4d3c2b1a002e01000000000000",
       "associatedData": "104d3c2b1a2e010000",
-      "packet": "104d3c2b1a2e0100006cd8c6b39f712019a1560de0db19b2501ad475f5bf531594"
+      "packet": "104d3c2b1a2e0100006cd8c6b39f712019a1560de0db19b2504b3fbe2184f61c8374"
     },
     {
       "name": "gateway update query on its connection, image verified",
