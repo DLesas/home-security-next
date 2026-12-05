@@ -4,6 +4,7 @@
  * `hsn log --device --since --kind` applies to records streamed to `--follow`.
  */
 import { toHex } from "@hsn/protocol";
+import { visibleCommandRow } from "../../core/util/records.ts";
 import type { AuditRecord } from "../../core/model/audit.ts";
 import type { RecordJson } from "../../core/model/control.ts";
 import type { LogQuery } from "../../ports/reader.ts";
@@ -36,7 +37,7 @@ export function recordJson(record: AuditRecord): RecordJson {
     case "hubEvent":
       return { kind: "hubEvent", row: { ...record.row } };
     case "command":
-      return { kind: "command", row: { ...record.row } };
+      return { kind: "command", row: visibleCommandRow(record.row) };
     case "reject":
       return { kind: "reject", row: { ...record.row, sample: toHex(record.row.sample) } };
     case "notification":

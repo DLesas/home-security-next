@@ -43,6 +43,7 @@ import {
 } from "../registry/view.ts";
 import { schedulesNaming } from "../schedules/view.ts";
 import { belonging, boardByLabel, usbBoards } from "../setup/view.ts";
+import { SITE_WIFI_AUDIT_ARGS } from "../util/records.ts";
 import { type ControlSources, WAITING_TEXT } from "./sources.ts";
 import type { ControlErrorCode } from "./view.ts";
 
@@ -410,17 +411,9 @@ export function route(
   }
 }
 
-/** Placeholder for a secret in a command's record. */
-export const REDACTED = "(not recorded)";
-
-/**
- * A command's arguments as its record keeps them (`commands.args`, AL8): every field but the
- * kind, as JSON, with the Wi-Fi password left out.
- */
+/** A command's arguments as its record keeps them, with both Wi-Fi fields redacted (D151). */
 export function recordedArgs(command: ControlCommand): string {
-  const args =
-    command.kind === "siteWifi"
-      ? { ...without(command, "kind"), password: REDACTED }
-      : without(command, "kind");
-  return JSON.stringify(args);
+  return command.kind === "siteWifi"
+    ? SITE_WIFI_AUDIT_ARGS
+    : JSON.stringify(without(command, "kind"));
 }
