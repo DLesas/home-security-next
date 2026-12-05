@@ -47,6 +47,10 @@
     "title": "Device update",
     "body": "A device update is available."
   },
+  "wifi_not_joined": {
+    "title": "$t(history.event.wifi_not_joined)",
+    "body": "{{device}} could not join the Wi-Fi network with the new details and is still using the old ones. Check the name and the password."
+  },
   "firmware_refused": {
     "title": "$t(history.event.update_refused)",
     "body": "{{device}} did not accept the update."

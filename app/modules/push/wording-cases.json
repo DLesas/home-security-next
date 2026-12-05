@@ -292,6 +292,33 @@
       "body": "A device update is available."
     },
     {
+      "name": "device could not join the new Wi-Fi",
+      "content": {
+        "v": 1,
+        "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": {
+          "seq": 1,
+          "atMs": 30,
+          "clockOk": true,
+          "kind": "wifi_not_joined",
+          "category": "hub",
+          "critical": false,
+          "device": 1,
+          "cause": null
+        },
+        "delayed": false,
+        "names": {
+          "device": "Hall siren"
+        },
+        "actions": [],
+        "armed": false
+      },
+      "home": null,
+      "receivedAtMs": 30,
+      "title": "Could not join the new Wi-Fi",
+      "body": "Hall siren could not join the Wi-Fi network with the new details and is still using the old ones. Check the name and the password."
+    },
+    {
       "name": "device update refusal",
       "content": {
         "v": 1,
