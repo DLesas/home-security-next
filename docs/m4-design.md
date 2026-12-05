@@ -452,7 +452,7 @@ The phone side is the phone design's to build: its own module `app/modules/push/
 
 ### Spikes S5 and S10
 
-**S5 has not been run: there is no report in `docs/spikes/`.** The build plan lists it ("while boards ship") and nothing depends on its result yet; this design does, on the points below. It is run first, beside step 0 (section 12), on this Mac, by B3 with the phone design's P1, and its report goes in `docs/spikes/S5-push-part-1.md`. In order, with what passes:
+**S5 was run on 2026-12-04 and 2026-12-05, as far as it can be without Apple's and Google's accounts: [spikes/S5-push-part-1.md](spikes/S5-push-part-1.md).** Steps 4 and 5 are done. Steps 1 to 3 are built and tested by rule, but the iOS simulator does not run the extension for `xcrun simctl push`, so they wait for step 6. The steps, with what passes:
 
 1. **The extension runs and decrypts on the iOS simulator.** A throwaway development build with a Swift extension; `xcrun simctl push` with a payload whose `h` comes from the hub's sealing vector ‡. Passes when the shown text is the vector's, translated, and a changed byte shows the placeholder.
 2. **The extension sets the loudness.** Time-sensitive from the extension, with the capability only; and what the system answers when the extension asks for critical without the entitlement. Records whether the envelope must already say it, which decides between the uniform envelope and envelope B (above). If the answer can only come with the entitlement (AS3), the uniform envelope is built and envelope B stays ready until S10.
@@ -806,7 +806,7 @@ AS5, the filtering entitlement, stays an optional Apple step (section 5): with i
 
 | Fact ‡ | Checked by |
 | --- | --- |
-| A notification service extension runs for `xcrun simctl push`, and on the simulator for real APNs sandbox pushes on Apple silicon | S5 steps 1, 6 |
+| A notification service extension runs on the simulator for real APNs sandbox pushes on Apple silicon. **It does not run for `xcrun simctl push`** (measured, S5 step 1) | S5 step 6 |
 | The extension may set the interruption level and a critical sound; its time and memory limits (about 30 s, small) | S5 step 2 |
 | A notification action without `authenticationRequired` runs with the phone locked, and how long the app has in the background | S5 step 3, S10 |
 | An FCM high-priority data message reaches the app's service in the background but not after a force stop; high-priority messages that show nothing may be deprioritised | S5 step 4 |

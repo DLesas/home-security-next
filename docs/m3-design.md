@@ -644,9 +644,9 @@ What the product owner has, as of 2026-11-18: an Android phone; no iPhone; the d
 | Update over Bluetooth, app side | Not built | Against the scripted board and the bridge | UD's hub and firmware parts; **the boards**; S9's speed on the Android phone, then **an iPhone** |
 | Notifications while open; the countdown screen | Countdown built (M2) | Yes | |
 | Several hubs; app lock | Not built | Yes; real fingerprint or face on the Android phone | **An iPhone** for Face ID |
-| Push decrypted on the phone | Not built | On the simulator by `xcrun simctl push` ‡ (S5); the Android service by RD 5's stand-in | **AS1** and **a Firebase project** (owner) for real APNs and FCM; the bundle id first (RD QP1) |
+| Push decrypted on the phone | Built on both systems (2026-12-05) | The Android service by RD 5's stand-in. On iOS the rules and words by Swift tests on the shared cases and vectors; the simulator does not run the extension for `xcrun simctl push` ([S5](spikes/S5-push-part-1.md)) | **AS1** and **a Firebase project** (owner) for real APNs and FCM; the bundle id first (RD QP1) |
 | Critical alerts | Not built | No | **The bundle id** (RD QP1), **AS1**, **AS3** (Apple's grant); **an iPhone** (S10); on Android the phone in hand, once FCM works |
-| Disarm on the lock screen | Not built | S5 on the simulators; the Android phone locked, through the local relay | **An iPhone** (S10) |
+| Disarm on the lock screen | Built on both systems (2026-12-05) | The Android phone locked, through the local relay. Not on the iOS simulator ([S5](spikes/S5-push-part-1.md)) | **An iPhone** (S10) |
 | Home or relay | Not built | Against RD 11's local relay over `ws://`, from the simulators and the Android phone | The operated relay, which needs **the domain** (RD 14) |
 | Presence | The hub's rule built (D146); the phone's half not built | Simulated locations ‡; real geofencing on the Android phone | Push (above); **an iPhone** |
 | A build on a real iPhone | | | **AS7**: the owner signs Xcode into the account; **an iPhone** |
