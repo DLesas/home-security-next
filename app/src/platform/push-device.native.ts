@@ -1,12 +1,14 @@
-/** The Android bridge and Expo's native device token (never an Expo push-service token). */
+/** The phone bridge and Expo's native device token (never an Expo push-service token). */
 import { requireOptionalNativeModule } from "expo";
 import { getDevicePushTokenAsync } from "expo-notifications/build/getDevicePushTokenAsync";
 import { addPushTokenListener } from "expo-notifications/build/TokenEmitter";
-import { androidTokenSource, hasStoredTarget } from "./push-types";
-import type { PushKeys, PushStorage, StoredPush } from "./push-types";
+import { nativeTokenSource, hasStoredTarget } from "./push-types";
+import type { PushKeys, PushStorage, PushTokenProvider, StoredPush } from "./push-types";
 
 interface Bridge {
   configured: boolean;
+  tokenProvider?: PushTokenProvider;
+  criticalAlerts?: boolean;
   keys(hub: string): Promise<PushKeys>;
   writeKeys(hub: string, keys: PushKeys): Promise<void>;
   arm(hub: string, armed: boolean): Promise<void>;
@@ -38,8 +40,12 @@ export async function hasPushRegistration(hub: string): Promise<boolean> {
   return bridge !== null && hasStoredTarget(pushStorage, hub);
 }
 
-export const pushTokens = androidTokenSource(
+export const hasPushBridge = bridge !== null;
+export const canAskForCriticalAlerts = bridge?.criticalAlerts === true;
+
+export const pushTokens = nativeTokenSource(
   bridge?.configured === true,
   getDevicePushTokenAsync,
   addPushTokenListener,
+  bridge?.tokenProvider,
 );

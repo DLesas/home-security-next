@@ -42,16 +42,23 @@ interface SystemToken {
   readonly data: unknown;
 }
 
-/** Adapts Expo's OS-token APIs without even subscribing when the Android build has no FCM config. */
-export function androidTokenSource(
+export type PushTokenProvider = Pick<DeviceToken, "platform" | "environment"> & {
+  readonly type: string;
+};
+
+const fcm: PushTokenProvider = { type: "android", platform: "fcm", environment: "production" };
+
+/** Adapts Expo's OS-token APIs, subscribing only when the native build has push enabled. */
+export function nativeTokenSource(
   configured: boolean,
   get: () => Promise<SystemToken>,
   listen: (receive: (value: SystemToken) => void) => { remove(): void },
+  { type, ...registration }: PushTokenProvider = fcm,
 ): TokenSource {
   /** Converts a platform token to the registration fields the hub expects. */
   function fromSystem(value: SystemToken): TokenResult {
-    return value.type === "android" && typeof value.data === "string"
-      ? { ok: true, value: { platform: "fcm", environment: "production", token: value.data } }
+    return value.type === type && typeof value.data === "string"
+      ? { ok: true, value: { ...registration, token: value.data } }
       : { ok: false, fault: "notAvailable" };
   }
   return {
@@ -71,3 +78,5 @@ export function androidTokenSource(
     },
   };
 }
+
+export const androidTokenSource = nativeTokenSource;

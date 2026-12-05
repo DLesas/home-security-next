@@ -131,6 +131,8 @@ export function appConfig(release: boolean, identity: AppIdentity = deployment):
       // Shared with the notification extension (M5); a placeholder group builds for the simulator ‡.
       entitlements: { "com.apple.security.application-groups": [identity.ios.appGroup] },
       infoPlist: {
+        HomePushGroup: identity.ios.appGroup,
+        HomePushAPNsEnvironment: release ? "production" : "development",
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
         NSLocalNetworkUsageDescription: why.localNetwork,
         NSBonjourServices: [HUB_SERVICE],
@@ -159,6 +161,7 @@ export function appConfig(release: boolean, identity: AppIdentity = deployment):
     plugins: [
       "expo-router",
       "./plugins/push-words.cjs",
+      ["./modules/push/app.plugin.cjs", identity.ios],
       // React Native's own WebSocket takes the hub's certificate at home only (D132; wave 0).
       "./plugins/hub-tls.cjs",
       // The app's storage stays out of Android's backups and device-to-device transfer, and the
