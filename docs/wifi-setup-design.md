@@ -1,6 +1,6 @@
 # Wi-Fi from the hub computer, and a Wi-Fi change that reaches paired devices
 
-Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5); section 3 is now specified in [protocol.md](protocol.md). Nothing here is built yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
+Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). Section 3 is specified in [protocol.md](protocol.md) and built (2026-12-05), not yet tried on boards. Section 2 is not built yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
 
 ## 1. What exists today
 
@@ -42,19 +42,22 @@ Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5); 
 
 ## 3. A Wi-Fi change reaches paired devices
 
-A new message, **Wi-Fi details**, from the hub to any device: the name and the password, in the form the pairing data carries them (a length, then the bytes; at most 32 and 64). It is sealed under the device's key as every packet is, so it can be read by that device only.
+Built on 2026-12-05, firmware and hub. The rules are in [protocol.md](protocol.md): the message "Wi-Fi details (0x86)" and section 7, "Changing the site's Wi-Fi". In short:
 
 | Device | When it is sent | Path |
 | --- | --- | --- |
-| Siren | at once when the site's Wi-Fi changes, and again until the siren reports the new version | Wi-Fi while its link is up, and LoRa at the same time, as a siren command goes |
-| Gateway | at once | its own link, USB or Wi-Fi |
-| Sensor | in answer to its next packet, in place of the reply, when it does not hold the current version | LoRa |
+| Siren | at once when the site's Wi-Fi changes, and again on the pace of siren settings until its report shows the new version as held, or as one it could not join | Wi-Fi while its link is up, and LoRa at the same time, as a siren command goes. A siren command that is not yet confirmed goes first |
+| Gateway | after the welcome when its hello shows another version, and at once at a change | its own link, USB or Wi-Fi |
+| Sensor | only in answer to an update query that shows another version, in place of the update offer. A sensor uses Wi-Fi for updates only, so nothing is sent to one that has no update waiting | LoRa |
 
-- **A version.** The site's Wi-Fi gets a one-byte version, sent with the details. Each device reports the version it holds: a siren and a gateway in their reports, a sensor in its Started and when it asks for an update. The hub sends the details to a device until that device reports the current version.
+- **A version.** The site's Wi-Fi has a one-byte version, counted up at each change of the name or the password. Each device reports the version it holds. Setting the same name and password again changes nothing and sends nothing.
 - **The common case is a new router.** The sirens are then off Wi-Fi already, so the LoRa path is the one that matters: the details go by radio and the siren joins the new network by itself.
-- **A device keeps the old details until the new ones work.** It writes the new ones, tries them, and goes back to the old ones if it cannot join within 2 minutes ‡, so a mistyped password does not cut a siren off a network that still works.
-- **Size.** With the longest name and password the packet is about 120 bytes ‡. At the slowest data rate that is several seconds on air; whether it fits the reply windows there, or must be sent in two parts, is to be measured ‡.
-- **Devices paired with no Wi-Fi set** get the details the same way, the first time the site's Wi-Fi is set.
+- **A siren, or a gateway connected by Wi-Fi, keeps the old details until the new ones work.** It tries the new ones for 2 minutes ‡ and goes back if it cannot join, so a mistyped password does not cut it off a network that still works. It then reports that version as one it could not join; the hub stops sending it and notifies the people who may manage the system, once per device and version: "Could not join the new Wi-Fi: <device> could not join the Wi-Fi network with the new details and is still using the old ones. Check the name and the password.".
+- **A sensor, and a gateway on USB, store the details at once.** They have no working Wi-Fi link to lose.
+- **Size.** The longest packet is 117 bytes: 0.2 seconds on air at the fastest data rate, 4.6 seconds at the slowest. It is sent whole.
+- **Devices paired with no Wi-Fi set** report version 0 and get the details the same way.
+- **Older firmware** reports no version and is sent nothing.
+- **The password is never recorded.** The hub's record of the packet it sent keeps the version only.
 
 ## 4. What changes, by part
 

@@ -704,6 +704,7 @@ The `notify` module turns decisions into notifications, and three hub events: `c
 | `sensor_silent` while disarmed | device silent while disarmed | yes (D75) | no |
 | `siren_silent` | siren silent | no (D75) | while any sensor is armed (the decision's value 1, HD 8) |
 | `siren_wifi_lost`, `siren_lora_lost` | siren path lost (AP6) | yes ‡ (D73 calls it a warning; D75 does not list it) | no |
+| `wifi_not_joined` (a hub event, D151) | a siren or gateway could not join the site's new Wi-Fi and went back to the old details; to the people who may manage the system, once per device and version | no, in `hub` | no |
 | `gateway_offline` | gateway offline, naming it and the sensors no other gateway hears (D97) | no while any of those is armed (D97), otherwise yes | no |
 | `interference_started`, `noise_interference_started`, `interference_learned_as_normal` | jamming (D82) | no (D82) | while armed (D82) |
 | `battery_low` | low battery, once on the way down (HB33) | yes (D75) | no |
