@@ -32,6 +32,9 @@ const COMPUTER = {
 } as const;
 const NETWORK_OFFER = "The hub computer is on Example-Net.";
 const DISCLOSURE = "Devices and this Wi-Fi";
+const TOGGLE_DEVICES = "setup-wifi-devices-toggle";
+const USE_NETWORK = "setup-wifi-use-network";
+const USE_NAME = "setup-wifi-use-name";
 const WARNING = "Landing siren could not join this Wi-Fi. Check the name and the password.";
 const SITE = snapshotOf({ boot: 1, identity: "fixture", version: "1", rev: 0 }).site;
 const SAVED_SITE = { ...SITE, wifiName: NETWORK };
@@ -153,8 +156,8 @@ test.each<WifiStatus["hubComputer"]>([
   const page = await mount({ version: 1, hubComputer, devices: [] });
   expect(page.sent("site.wifiStatus")).toEqual([{}]);
   expect(page.text()).not.toContain(NETWORK_OFFER);
-  expect(await page.screen.press("Use this network")).toBe(false);
-  expect(await page.screen.press("Use this name")).toBe(false);
+  expect(await page.screen.pressByTestId(USE_NETWORK)).toBe(false);
+  expect(await page.screen.pressByTestId(USE_NAME)).toBe(false);
   expect(page.text()).not.toContain(DISCLOSURE);
 });
 
@@ -182,10 +185,10 @@ test("using the network confirms once, including two presses before a render", a
   );
   expect(page.text()).toContain(NETWORK_OFFER);
   expect(page.sent("site.wifiFromHubComputer")).toEqual([]);
-  expect(await page.screen.press("Use this network", "button", 2)).toBe(true);
+  expect(await page.screen.pressByTestId(USE_NETWORK, 2)).toBe(true);
   expect(page.sent("site.wifiFromHubComputer")).toEqual([{ name: NETWORK }]);
-  expect(page.screen.html()).toMatch(/aria-busy="true"[^>]*aria-label="Use this network"/u);
-  expect(await page.screen.press("Use this network")).toBe(false);
+  expect(page.screen.html()).toMatch(/aria-busy="true"[^>]*data-testid="setup-wifi-use-network"/u);
+  expect(await page.screen.pressByTestId(USE_NETWORK)).toBe(false);
   await screenAct(() => {
     reply.resolve(answer(SAVED_SITE));
   });
@@ -202,7 +205,7 @@ test("using the name fills the field and focuses the password without writing to
     devices: [],
   });
   expect(page.text()).toContain(NETWORK_OFFER);
-  expect(await page.screen.press("Use this name")).toBe(true);
+  expect(await page.screen.pressByTestId(USE_NAME)).toBe(true);
   expect(page.screen.valueOf("Network name")).toBe(NETWORK);
   expect(page.screen.focusedLabel()).toBe("Network password");
   expect(page.sent("site.wifiFromHubComputer")).toEqual([]);
@@ -238,13 +241,13 @@ test.each([
   expect(await page.screen.enter("Network name", NETWORK)).toBe(true);
   expect(await page.screen.enter("Network password", PASSWORD)).toBe(true);
   page.setStatus({ version: 1, hubComputer: { state: "cable" }, devices: [] });
-  expect(await page.screen.press("Use this network")).toBe(true);
+  expect(await page.screen.pressByTestId(USE_NETWORK)).toBe(true);
   await flush();
   expect(page.text()).toContain(words);
   expect(page.sent("site.wifiStatus")).toEqual(refreshes ? [{}, {}] : [{}]);
   expect(page.screen.valueOf("Network name")).toBe(NETWORK);
   expect(page.screen.valueOf("Network password")).toBe(PASSWORD);
-  expect(await page.screen.press("Save the Wi-Fi details")).toBe(true);
+  expect(await page.screen.pressByTestId("setup-wifi-submit")).toBe(true);
   await flush();
   expect(page.sent("site.wifi")).toEqual([{ name: NETWORK, password: PASSWORD }]);
   expect(page.sent("site.wifiStatus")).toHaveLength(refreshes ? 3 : 2);
@@ -258,7 +261,7 @@ test("failed joins are visible while the device disclosure is closed", async () 
   expect(page.text()).not.toContain("Waiting to receive them");
   expect(page.text()).not.toContain("Not known yet");
   expect(page.screen.html()).toContain('aria-expanded="false"');
-  expect(await page.screen.press(DISCLOSURE)).toBe(true);
+  expect(await page.screen.pressByTestId(TOGGLE_DEVICES)).toBe(true);
   expect(page.screen.html()).toContain('aria-expanded="true"');
   for (const line of [
     "Hall siren Has these details",
@@ -267,7 +270,7 @@ test("failed joins are visible while the device disclosure is closed", async () 
     "Shed gateway Not known yet",
   ])
     expect(page.text()).toContain(line);
-  expect(await page.screen.press(DISCLOSURE)).toBe(true);
+  expect(await page.screen.pressByTestId(TOGGLE_DEVICES)).toBe(true);
   expect(page.text()).not.toContain("Has these details");
   expect(page.text()).toContain(WARNING);
 });
@@ -280,14 +283,14 @@ test("only the open disclosure schedules a read every 15 seconds", async () => {
   try {
     const page = await mount({ version: 2, hubComputer: COMPUTER, devices: DEVICE_STATE });
     expect(intervals).not.toHaveBeenCalled();
-    expect(await page.screen.press(DISCLOSURE)).toBe(true);
+    expect(await page.screen.pressByTestId(TOGGLE_DEVICES)).toBe(true);
     const scheduled = intervals.mock.calls.at(-1);
     expect(scheduled?.[1]).toBe(15_000);
     await screenAct(() => scheduled?.[0]());
     await flush();
     expect(page.sent("site.wifiStatus")).toEqual([{}, {}]);
     const timer = intervals.mock.results.at(-1)?.value;
-    expect(await page.screen.press(DISCLOSURE)).toBe(true);
+    expect(await page.screen.pressByTestId(TOGGLE_DEVICES)).toBe(true);
     expect(cleared).toHaveBeenCalledWith(timer);
   } finally {
     intervals.mockRestore();
@@ -299,13 +302,15 @@ test("only the open disclosure schedules a read every 15 seconds", async () => {
 test("a zero Wi-Fi version hides the disclosure and failed joins", async () => {
   const page = await mount({ version: 0, hubComputer: { state: "none" }, devices: DEVICE_STATE });
   expect(page.sent("site.wifiStatus")).toEqual([{}]);
-  expect(await page.screen.press(DISCLOSURE)).toBe(false);
+  expect(await page.screen.pressByTestId(TOGGLE_DEVICES)).toBe(false);
   expect(page.text()).not.toContain(WARNING);
 });
 
 test.each([
-  [1, 2, "Wi-Fi details: Has these details"],
-  [2, 2, "Wi-Fi details: Waiting to receive them"],
+  [1, 2, "Wi-Fi: has the current details"],
+  [2, 2, "Wi-Fi: waiting for the new details"],
+  [3, 2, "Wi-Fi: could not join with the new details"],
+  [4, 2, "Wi-Fi: not known yet"],
   [1, 0, undefined],
   [5, 2, undefined],
 ] as const)("Wi-Fi details for device %i with site version %i", async (id, version, row) => {
@@ -314,6 +319,6 @@ test.each([
     { id },
   );
   expect(page.sent("site.wifiStatus")).toEqual(id === 5 ? [] : [{}]);
-  if (row === undefined) expect(page.text()).not.toContain("Wi-Fi details:");
+  if (row === undefined) expect(page.text()).not.toContain("Wi-Fi:");
   else expect(page.text()).toContain(row);
 });

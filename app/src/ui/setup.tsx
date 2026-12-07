@@ -202,7 +202,13 @@ function WifiDevices({
             </Body>
           </Notice>
         ))}
-      <Button kind="quiet" label={title} onPress={onToggle} expanded={open} />
+      <Button
+        kind="quiet"
+        label={title}
+        onPress={onToggle}
+        expanded={open}
+        testID="setup-wifi-devices-toggle"
+      />
       {open ? (
         <List label={title}>
           {devices.map(({ id, state }) => (
@@ -310,6 +316,7 @@ export function WifiStep() {
             onPress={() => void applySuggestion()}
             busy={importBusy}
             disabled={save.busy}
+            testID={suggestion.canReadPassword ? "setup-wifi-use-network" : "setup-wifi-use-name"}
           />
         </Actions>
       )}

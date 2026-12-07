@@ -294,7 +294,7 @@ export function DeviceDetail({ id }: { readonly id: number }) {
   const wifiState = wifi?.devices.find((entry) => entry.id === id)?.state ?? "unknown";
   const wifiDetails =
     usesWifi && wifi !== undefined && wifi.version > 0
-      ? t("deviceDetail.wifiDetails", { state: t(`setup.wifi.deviceState.${wifiState}`) })
+      ? t(`deviceDetail.wifiState.${wifiState}`)
       : undefined;
   if (device === undefined) {
     return shown.data !== undefined && !shown.data.ok ? (

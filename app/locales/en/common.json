@@ -841,7 +841,12 @@
     "newPersonOnly": "This is the hub computer's browser, which belongs to no one, so it can make a code only for a new person."
   },
   "deviceDetail": {
-    "wifiDetails": "Wi-Fi details: {{state}}",
+    "wifiState": {
+      "current": "Wi-Fi: has the current details",
+      "waiting": "Wi-Fi: waiting for the new details",
+      "notJoined": "Wi-Fi: could not join with the new details",
+      "unknown": "Wi-Fi: not known yet"
+    },
     "unknown": "This device is not known to this browser.",
     "keepEmpty": "Leave a field empty to keep it as it is.",
     "keepEmptyDefault": "Leave empty for the hub's usual length.",

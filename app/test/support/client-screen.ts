@@ -129,6 +129,17 @@ export function clientScreen() {
     Array.from(dom.container.getElementsByTagName("input")).find(
       (node): node is HTMLInputElement => node.getAttribute("aria-label") === label,
     );
+  /** Dispatches presses on the first enabled control matching the selector. */
+  async function pressMatching(matches: (node: Element) => boolean, count: number) {
+    const control = Array.from(dom.container.getElementsByTagName("*")).find(
+      (node) => node.getAttribute("aria-disabled") !== "true" && matches(node),
+    );
+    if (control === undefined) return false;
+    await screenAct(() => {
+      for (let i = 0; i < count; i += 1) dom.dispatch("click", control);
+    });
+    return true;
+  }
   return {
     /** Reads the current HTML after React's effects have run. */
     html: () => new XMLSerializer().serializeToString(dom.container),
@@ -141,19 +152,14 @@ export function clientScreen() {
         root.render(page);
       }),
     /** Presses an enabled button (or another control, by its role) by its accessible label. */
-    press: async (label: string, role = "button", count = 1) => {
-      const button = Array.from(dom.container.getElementsByTagName("*")).find(
-        (node) =>
-          node.getAttribute("role") === role &&
-          node.getAttribute("aria-label") === label &&
-          node.getAttribute("aria-disabled") !== "true",
-      );
-      if (button === undefined) return false;
-      await screenAct(() => {
-        for (let i = 0; i < count; i += 1) dom.dispatch("click", button);
-      });
-      return true;
-    },
+    press: (label: string, role = "button", count = 1) =>
+      pressMatching(
+        (node) => node.getAttribute("role") === role && node.getAttribute("aria-label") === label,
+        count,
+      ),
+    /** Presses an enabled control by its React Native test ID. */
+    pressByTestId: (testId: string, count = 1) =>
+      pressMatching((node) => node.getAttribute("data-testid") === testId, count),
     /** Changes the value of a text input using React's delegated browser events. */
     enter: async (label: string, value: string) => {
       const input = labelledInput(label);
