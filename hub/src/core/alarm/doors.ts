@@ -3,8 +3,8 @@
  * countdown"; section 7, "Late door reports"; AL2b, AL3, AL4, D50, D67, D86, D106, D114).
  *
  * Only door changed reports start a countdown, sound a siren or change an arming state: they are
- * committed before they are answered, so they cannot be replayed (section 5). Once there is a
- * comparable baseline, an unexpected door state or count in a heartbeat gives a warning (D114).
+ * committed before they are answered, so they cannot be replayed (section 5). A heartbeat warns
+ * when it contradicts the last known door state or a comparable change count (D114).
  */
 import { ok } from "neverthrow";
 import { concatBytes, MessageType, type MessageOf } from "@hsn/protocol";
@@ -119,17 +119,15 @@ export function onSensorPacket(slice: AlarmSlice, ctx: Context, accepted: Accept
   return then(local, (current) => {
     if (status?.type === MessageType.DoorChanged)
       return onDoorReport(current, ctx, accepted, status);
+    if (!newest || status === undefined)
+      return unchanged(withSensor(current, accepted.device, arming, ctx.now.wall));
     const awaitingBaseline = arming.door !== undefined && arming.door.changeCount === undefined;
-    if (newest && status !== undefined && (status.settingsVersion === 0 || awaitingBaseline)) {
-      const heard = withDoorStatus(arming, status);
-      return unchanged(withSensor(current, accepted.device, heard, ctx.now.wall));
-    }
-    if (accepted.newest && status?.type === MessageType.Heartbeat)
-      return onHeartbeat(current, ctx, accepted, status);
-    const heard =
-      accepted.newest && status !== undefined
-        ? { ...arming, doorNow: status.flags.doorOpen }
-        : arming;
+    const rebaseCount = status.settingsVersion === 0 || awaitingBaseline;
+    if (status.type === MessageType.Heartbeat)
+      return onHeartbeat(current, ctx, accepted, status, rebaseCount);
+    const heard = rebaseCount
+      ? withDoorStatus(arming, status)
+      : { ...arming, doorNow: status.flags.doorOpen };
     return unchanged(withSensor(current, accepted.device, heard, ctx.now.wall));
   });
 }
@@ -157,30 +155,34 @@ function missedChanges(
 }
 
 /**
- * A heartbeat changes nothing but the door state shown for arming: a door state or change count
- * that contradicts the door reports is recorded once as a warning (section 8, D114).
+ * A heartbeat warns once about a door state or comparable count that contradicts the last report.
+ * When seeding a new count, compare the door state first, then use both reported values (D114).
  */
 function onHeartbeat(
   slice: AlarmSlice,
   ctx: Context,
   accepted: Accepted,
   status: SensorStatus,
+  rebaseCount: boolean,
 ): Changing {
   const sensor = accepted.device;
   const arming = slice.sensors.get(sensor);
   if (arming === undefined) return unchanged(slice);
   const door = arming.door;
-  const stateDiffers = door !== undefined && door.open !== status.flags.doorOpen;
+  const stateDiffers = door?.open !== undefined && door.open !== status.flags.doorOpen;
+  const previousCount = rebaseCount ? undefined : door?.changeCount;
   const countAhead =
-    door?.changeCount === undefined ? 0 : changesBetween(door.changeCount, status.doorChangeCount);
-  const warnState = stateDiffers && !arming.doorWarned;
+    previousCount === undefined ? 0 : changesBetween(previousCount, status.doorChangeCount);
+  const warnState = stateDiffers && (rebaseCount || !arming.doorWarned);
   const warnCount = countAhead > 0 && arming.changesWarned !== status.doorChangeCount;
-  const next: SensorArming = {
-    ...arming,
-    doorNow: status.flags.doorOpen,
-    doorWarned: stateDiffers,
-    changesWarned: countAhead > 0 ? status.doorChangeCount : undefined,
-  };
+  const next: SensorArming = rebaseCount
+    ? withDoorStatus(arming, status)
+    : {
+        ...arming,
+        doorNow: status.flags.doorOpen,
+        doorWarned: stateDiffers,
+        changesWarned: countAhead > 0 ? status.doorChangeCount : undefined,
+      };
   const changed = unchanged(withSensor(slice, sensor, next, ctx.now.wall));
   const afterState = warnState
     ? then(changed, (s) =>

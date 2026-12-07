@@ -83,6 +83,46 @@ describe("missed door changes", () => {
     }).toEqual({ missed: [], notices: 0 });
   });
 
+  test.each([
+    { name: "an open door warns once", doorOpen: true, settingsVersion: 0, heartbeats: 1 },
+    { name: "a closed door gives no warning", doorOpen: false, settingsVersion: 0, heartbeats: 1 },
+    {
+      name: "a second open heartbeat gives no repeat",
+      doorOpen: true,
+      settingsVersion: 0,
+      heartbeats: 2,
+    },
+    {
+      name: "an open door also warns with settings",
+      doorOpen: true,
+      settingsVersion: 1,
+      heartbeats: 1,
+    },
+  ])("after a cold Started, $name", ({ doorOpen, settingsVersion, heartbeats }) => {
+    const b = closedSensor(ArmState.Armed, 156);
+    b.hear(b.seal(0, POWER_ON, 1024), mono(20 * SECOND), 5);
+
+    for (let i = 0; i < heartbeats; i++) {
+      report(b, MessageType.Heartbeat, 7, 1025 + i, (40 + i * 20) * SECOND, {
+        flags: flags({ doorOpen }),
+        settingsVersion,
+      });
+      const unexpected = b.decisions("door_state_unexpected");
+      const notices = b.records().flatMap((r) => (r.kind === "notification" ? [r.row] : []));
+
+      expect(unexpected).toHaveLength(doorOpen ? 1 : 0);
+      expect(b.decisions("door_changes_missed")).toHaveLength(0);
+      expect(notices).toHaveLength(doorOpen ? 1 : 0);
+      if (doorOpen) {
+        expect(notices[0]).toMatchObject({
+          kind: "door_state_unexpected",
+          critical: true,
+          causeSeq: unexpected[0]?.seq,
+        });
+      }
+    }
+  });
+
   test("a software restart can retain both the count and a settings version of zero", () => {
     const b = closedSensor(ArmState.Armed, 156);
     report(b, MessageType.DoorChanged, 156, 101, 20 * SECOND, { settingsVersion: 0 });
@@ -148,7 +188,9 @@ describe("missed door changes", () => {
     report(b, MessageType.Heartbeat, 7, 1025, 40 * SECOND, { flags: open });
 
     expect(b.decisions("door_changes_missed")).toHaveLength(0);
-    expect(b.decisions("door_state_unexpected")).toHaveLength(0);
+    expect(b.decisions("door_state_unexpected")).toHaveLength(
+      type === MessageType.Heartbeat ? 1 : 0,
+    );
     expect(missedNotices(b)).toHaveLength(0);
 
     report(b, MessageType.DoorChanged, 10, 1026, 60 * SECOND);
