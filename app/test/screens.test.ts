@@ -448,6 +448,16 @@ describe("the link screen", () => {
     expect(textOf(html)).toContain("cannot be linked");
   });
 
+  test("storage preflight shows the cannot-link page instead of a code field", async () => {
+    const html = await renderWith(
+      createElement(gate.LinkGate),
+      { connection: { kind: "notLinked" } },
+      { kind: "failed", from: "console", failure: "noStorage" },
+    );
+    expect(textOf(html)).toContain("This browser cannot be linked");
+    expect(html).not.toContain('data-testid="link-code"');
+  });
+
   test("each link failure in words; the console's says what to do", async () => {
     for (const failure of [
       "unreachable",

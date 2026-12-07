@@ -187,6 +187,7 @@ export const LINK_FAILURE_KEYS = {
   protocol: "link.failure.protocol",
   timeout: "link.failure.timeout",
   noWebCrypto: "link.failure.noWebCrypto",
+  noStorage: "link.noStorage",
   extractable: "link.failure.extractable",
   failed: "link.failure.failed",
   notBuilt: "link.failure.notBuilt",

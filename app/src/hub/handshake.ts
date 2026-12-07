@@ -175,8 +175,12 @@ export async function linkBrowser(
   request: LinkRequest,
   timers: Timers,
   proto: ProtoRange = PROTO_RANGE,
+  makeClientKey: ClientKeys<PlatformSecret>["makeClientKey"] = PLATFORM_KEYS.makeClientKey,
 ): Promise<Outcome<StoredClient, LinkFailure>> {
-  const linked = await linkClient(connect, secret, request, timers, proto);
+  const linked = await linkClient(connect, secret, request, timers, proto, {
+    ...PLATFORM_KEYS,
+    makeClientKey,
+  });
   return linked.ok ? { ok: true, value: linked.value.record } : linked;
 }
 
