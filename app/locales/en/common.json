@@ -700,6 +700,7 @@
     "none": "No notifications.",
     "markRead": "Mark as read",
     "markAllRead": "Mark all as read",
+    "open": "{{what}} — Open {{where}}",
     "read": "Read",
     "unread": "Not read",
     "critical": "Critical",
