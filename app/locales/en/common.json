@@ -1504,6 +1504,7 @@
       "protocol": "The hub's answer could not be read.",
       "timeout": "The hub did not answer in time.",
       "noWebCrypto": "This phone could not make its key, so it cannot be linked.",
+      "noStorage": "$t(phoneLink.noStorage)",
       "extractable": "This phone could not make its key, so it cannot be linked.",
       "failed": "This phone could not make its key.",
       "notBuilt": "This phone cannot link yet: linking is still being built for phones.",

@@ -3,10 +3,9 @@
  * numbers"; m3-design.md section 2, "Keys and storage on the phone"). Shared by both builds; how
  * a key is made and used is each platform's (`keys.ts`, `keys.web.ts`, `keys.native.ts`).
  *
- * - A browser's static key is Web Crypto's X25519, **non-extractable** (spike K1,
- *   docs/spikes/K1-browser-key.md); a phone's is 32 bytes in its secure store. Either way its
- *   Diffie-Hellman sits behind the Noise code's `StaticKey`, so the protocol package's Noise runs
- *   unchanged on it.
+ * - A browser uses a non-extractable Web Crypto X25519 key. IndexedDB stores it directly where
+ *   supported, or encrypted with a non-extractable AES-GCM key. A phone keeps its 32-byte key in
+ *   its secure store. Both use the Noise code's `StaticKey` for Diffie-Hellman.
  * - Per hub the client keeps the hub's identity and static key, its own key, its client id and
  *   person, and its last `seq`. The next `seq` is written to storage before the request is sent,
  *   so a crash in between skips a number and never reuses one.
@@ -68,8 +67,8 @@ export interface RecordStore<S = PlatformSecret> {
   clear(): Promise<Stored<undefined>>;
 }
 
-/** Why a key could not be made: the browser's three, and a phone's while it is not built. */
-export type KeyFault = "noWebCrypto" | "extractable" | "failed" | NotBuilt["fault"];
+/** Why a platform could not make a key that it can keep. */
+export type KeyFault = "noWebCrypto" | "extractable" | "failed" | "noStorage" | NotBuilt["fault"];
 
 /** What a platform gives the shared code for its key, `S` being its `PlatformSecret`. */
 export interface ClientKeys<S> {

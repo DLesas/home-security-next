@@ -49,7 +49,7 @@ export function LinkGate() {
       </Page>
     );
   }
-  if (connection.kind === "noStorage") {
+  if (connection.kind === "noStorage" || (link.kind === "failed" && link.failure === "noStorage")) {
     return (
       <Page title={t("link.noStorageTitle")}>
         <Body>{t("link.noStorage")}</Body>

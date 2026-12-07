@@ -12,7 +12,8 @@ import {
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { Channel, type ChannelListener, type Requester } from "./channel";
 import { type LinkFailure, linkBrowser, type LinkSecret, type ProtoRange } from "./handshake";
-import type { RecordStore } from "../platform/client-key";
+import type { ClientKeys, RecordStore } from "../platform/client-key";
+import type { PlatformSecret } from "../platform/keys";
 import {
   applyEvent,
   applySnapshot,
@@ -96,7 +97,8 @@ export function storeListener(
 
 export interface HubClientDeps {
   readonly connect: Connect;
-  readonly records: RecordStore;
+  /** The browser store checks its ability to keep a key before the link opens a connection. */
+  readonly records: RecordStore & Partial<Pick<ClientKeys<PlatformSecret>, "makeClientKey">>;
   readonly timers: Timers;
   readonly app: string;
   readonly proto?: ProtoRange;
@@ -213,7 +215,14 @@ export function createHubClient(deps: HubClientDeps): HubClient {
 
   async function link(secret: LinkSecret, from: CodeSource, request: LinkRequest): Promise<void> {
     local.setState({ link: { kind: "linking", from } });
-    const linked = await linkBrowser(deps.connect, secret, request, deps.timers, deps.proto);
+    const linked = await linkBrowser(
+      deps.connect,
+      secret,
+      request,
+      deps.timers,
+      deps.proto,
+      deps.records.makeClientKey,
+    );
     if (!linked.ok && linked.fault === "needsName") {
       // Kept here, never in a store: only this tab's closure holds the code until the name comes.
       asked = { secret, from, request };
