@@ -310,7 +310,8 @@
       "silent": "Silent: not heard when expected",
       "batteryLow": "Battery low",
       "tamperOpen": "Cover open",
-      "poorLink": "Poor link"
+      "poorLink": "Poor link",
+      "wifiNotJoined": "Could not join the Wi-Fi"
     },
     "gatewayOffline": "Offline",
     "gatewayOnline": "Online",

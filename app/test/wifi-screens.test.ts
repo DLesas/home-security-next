@@ -19,6 +19,7 @@ import { screenWorld, textOf } from "./support/screens";
 import { snapshotOf } from "./support/snapshots";
 
 const { DeviceDetail } = await import("../src/ui/device-detail");
+const { DeviceList } = await import("../src/ui/devices");
 const { WifiStep } = await import("../src/ui/setup");
 
 type WifiStatus = AppOpReplyV2<"site.wifiStatus">;
@@ -90,7 +91,12 @@ afterEach(async () => {
 /** Mounts the production screen with scriptable hub responses and a request record. */
 async function mount(
   status: WifiStatus,
-  options: { readonly id?: number; readonly importReply?: Promise<AnyOutcome> } = {},
+  options: {
+    readonly id?: number;
+    readonly list?: boolean;
+    readonly failStatus?: boolean;
+    readonly importReply?: Promise<AnyOutcome>;
+  } = {},
 ) {
   const world = await screenWorld({
     site: status.version === 0 ? SITE : SAVED_SITE,
@@ -105,7 +111,7 @@ async function mount(
       /** Answers status and import requests using the fake hub state. */
       async forward(op, body) {
         calls.push({ op, body });
-        if (op === "site.wifiStatus") return answer(next);
+        if (op === "site.wifiStatus" && options.failStatus !== true) return answer(next);
         if (op === "site.wifiFromHubComputer") {
           const result = await (options.importReply ?? answer(SAVED_SITE));
           if (result.ok) next = { ...next, hubComputer: { ...COMPUTER, sameAsSite: true } };
@@ -127,9 +133,11 @@ async function mount(
   view = screen;
   await screen.render(
     world.wrap(
-      options.id === undefined
-        ? createElement(WifiStep)
-        : createElement(DeviceDetail, { id: options.id }),
+      options.list === true
+        ? createElement(DeviceList)
+        : options.id === undefined
+          ? createElement(WifiStep)
+          : createElement(DeviceDetail, { id: options.id }),
       client,
     ),
   );
@@ -306,6 +314,20 @@ test("a zero Wi-Fi version hides the disclosure and failed joins", async () => {
   expect(page.text()).not.toContain(WARNING);
 });
 
+test.each([false, true])("the Devices list reads Wi-Fi once (failed: %j)", async (failStatus) => {
+  const page = await mount(
+    { version: 2, hubComputer: { state: "cable" }, devices: DEVICE_STATE },
+    { list: true, failStatus },
+  );
+  expect(page.sent("site.wifiStatus")).toEqual([{}]);
+  expect(page.text()).toContain("Hall siren Siren, no battery reading No problems");
+  expect(page.text()).toContain("Garage gateway Gateway, no battery reading No problems");
+  expect(page.text()).toContain("Shed gateway Gateway, no battery reading No problems");
+  expect(page.text()).toContain(
+    `Landing siren Siren, no battery reading ${failStatus ? "No problems" : "Could not join the Wi-Fi"}`,
+  );
+});
+
 test.each([
   [1, 2, "Wi-Fi: has the current details"],
   [2, 2, "Wi-Fi: waiting for the new details"],
@@ -319,6 +341,10 @@ test.each([
     { id },
   );
   expect(page.sent("site.wifiStatus")).toEqual(id === 5 ? [] : [{}]);
+  expect(page.text()).toContain(
+    `${DEVICES[id].name} ${id === 3 ? "Could not join the Wi-Fi" : "No problems"}`,
+  );
+  if (id === 3) expect(page.text()).not.toContain("No problems");
   if (row === undefined) expect(page.text()).not.toContain("Wi-Fi:");
   else expect(page.text()).toContain(row);
 });

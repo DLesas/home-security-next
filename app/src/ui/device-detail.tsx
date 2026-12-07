@@ -307,7 +307,11 @@ export function DeviceDetail({ id }: { readonly id: number }) {
     <>
       <Section label={device.name}>
         <Heading level={2}>{device.name}</Heading>
-        <DeviceItemFacts device={device} wifiDetails={wifiDetails} />
+        <DeviceItemFacts
+          device={device}
+          wifiDetails={wifiDetails}
+          wifiNotJoined={usesWifi && wifiState === "notJoined"}
+        />
       </Section>
       {Platform.OS !== "web" &&
       (device.state === "resetByOwner" || device.state === "provisioning") ? (
