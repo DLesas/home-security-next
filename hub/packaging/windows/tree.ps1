@@ -127,3 +127,19 @@ function Stop-HubService {
   $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(60))
   Wait-HubProcessesEnded
 }
+
+# Stops and removes the demand service before its program or socket directory can be removed.
+function Remove-HubWifiService([string]$Bin) {
+  $service = Get-Service -Name HSNHubWifi -ErrorAction SilentlyContinue
+  if ($null -ne $service) {
+    try {
+      if ($service.Status -ne "Stopped") { Stop-Service -Name HSNHubWifi -ErrorAction Stop }
+      $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(20))
+    } finally { $service.Dispose() }
+    & sc.exe delete HSNHubWifi | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "the Wi-Fi helper service could not be removed" }
+  }
+  foreach ($name in @("wifi-helper", "HSNHubWifi.exe", "HSNHubWifi.xml")) {
+    Remove-TreeSafely (Join-Path $Bin $name)
+  }
+}

@@ -119,3 +119,54 @@ function Save-Text([string]$Name, [string]$Text, [int]$Lines = 40) {
   $tail = @($hidden -split "`r?`n" | Select-Object -Last $Lines)
   Write-Summary (@("", "<details><summary>$Name (last $Lines lines, redacted)</summary>", "", '```') + $tail + @('```', "", "</details>"))
 }
+function Test-HubWifiHelper([string]$Data) {
+  $serviceName = "HSNHubWifi"
+  Test-Check "The Wi-Fi helper is a LocalSystem demand service" {
+    $helper = Get-CimInstance Win32_Service -Filter "Name = '$serviceName'"
+    if ($null -eq $helper) { return "service missing" }
+    if ($helper.StartName -ne "LocalSystem" -or $helper.StartMode -ne "Manual") {
+      return "account: $($helper.StartName), start type: $($helper.StartMode)"
+    }
+    $true
+  }
+  Test-Check "Only SYSTEM, Administrators and HSNHub can start or query the Wi-Fi helper" {
+    $hubSid = ((& sc.exe showsid HSNHub | Where-Object { $_ -match 'SERVICE SID:' }) -replace '^.*SERVICE SID:\s*', '').Trim()
+    $sddl = ((& sc.exe sdshow $serviceName) -join "").Trim()
+    if ($LASTEXITCODE -ne 0) { return "sc.exe sdshow failed" }
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($sddl)
+    $rules = @{}
+    foreach ($ace in $descriptor.DiscretionaryAcl) {
+      if ($ace.AceType -ne "AccessAllowed" -or $rules.ContainsKey($ace.SecurityIdentifier.Value)) {
+        return "unexpected service access entry"
+      }
+      $rules[$ace.SecurityIdentifier.Value] = $ace.AccessMask
+    }
+    if ($rules.Count -ne 3 -or $rules[$hubSid] -ne 0x14) { return "unexpected HSNHub rights" }
+    foreach ($sid in @("S-1-5-18", "S-1-5-32-544")) {
+      if ($rules[$sid] -notin @(0x10000000, 0xf01ff)) { return "administrator or SYSTEM rights missing" }
+    }
+    $true
+  }
+  Test-Check "The installed hub starts its helper and gets not on Wi-Fi within 15 seconds" {
+    $log = Join-Path $Data "logs\HSNHub.err.log"
+    $pattern = 'Windows Wi-Fi helper answered in (\d+) ms: not on Wi-Fi'
+    if (-not (Wait-Until 30 { (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern $pattern -Quiet) })) {
+      return "the hub's password-free probe did not receive a no-Wi-Fi answer"
+    }
+    $line = Select-String -LiteralPath $log -Pattern $pattern | Select-Object -First 1
+    if ([int]$line.Matches[0].Groups[1].Value -gt 15000) { return "the helper exceeded 15 seconds" }
+    $true
+  }
+  Test-Check "The Wi-Fi helper stops after answering" {
+    if (Wait-Until 10 { (Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq "Stopped" }) { $true }
+    else { "helper did not stop" }
+  }
+}
+
+# Confirms that deletion has taken effect at the Service Control Manager.
+function Test-HubWifiHelperRemoved {
+  Test-Check "The Wi-Fi helper service is gone (sc.exe query: 1060)" {
+    & sc.exe query HSNHubWifi *> $null
+    if ($LASTEXITCODE -eq 1060) { $true } else { "sc.exe query answered $LASTEXITCODE" }
+  }
+}
