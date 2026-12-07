@@ -7,7 +7,14 @@
  * show is given to them already translated.
  */
 import { Link } from "expo-router";
-import { type ComponentRef, type ReactNode, type Ref, useId, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useId,
+  useState,
+} from "react";
 import { Pressable, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { RequestFailure } from "../hub/channel";
@@ -126,11 +133,13 @@ export function Copyable({
 export function TextLink({
   href,
   label,
+  accessibilityLabel,
   testID,
   onDark = false,
 }: {
   readonly href: string;
   readonly label: string;
+  readonly accessibilityLabel?: string;
   readonly testID?: string;
   readonly onDark?: boolean;
 }) {
@@ -138,6 +147,7 @@ export function TextLink({
     <Link
       href={href}
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       maxFontSizeMultiplier={TEXT_SCALE_MAX}
       className={`min-h-target self-start py-3 font-strong text-body underline ${onDark ? `text-limewash ${RING_DARK}` : `text-ink ${RING_PALE}`}`}
     >
@@ -302,7 +312,7 @@ export function ListRow({
 
 /**
  * A row that opens a page: the whole row is the link. Its name at the left with a line beneath, its
- * state in words at the right; the link's accessible name is its words, so it says all three.
+ * state in words at the right. Any separate controls sit below the link.
  */
 export function LinkRow({
   href,
@@ -310,29 +320,37 @@ export function LinkRow({
   detail,
   state,
   testID,
+  accessibilityLabel,
+  onPress,
+  children,
 }: {
   readonly href: string;
   readonly name: string;
-  readonly detail?: string;
+  readonly detail?: string | ReactElement;
   readonly state?: string;
   readonly testID?: string;
+  readonly accessibilityLabel?: string;
+  readonly onPress?: () => void;
+  readonly children?: ReactNode;
 }) {
   return (
-    <View role="listitem" testID={testID}>
-      <Link href={href} asChild>
+    <View role="listitem" testID={testID} className="border-b border-line">
+      <Link href={href} asChild {...(onPress === undefined ? {} : { onPress })}>
         <Pressable
           role="link"
-          className={`min-h-row flex-row flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line py-4 ${RING_PALE}`}
+          accessibilityLabel={accessibilityLabel}
+          className={`min-h-row flex-row flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-4 ${RING_PALE}`}
         >
           <View className="gap-1">
             <Text className="font-strong text-body text-ink underline">{name}</Text>
-            {detail === undefined ? null : <Text className={SECONDARY}>{detail}</Text>}
+            {typeof detail === "string" ? <Text className={SECONDARY}>{detail}</Text> : detail}
           </View>
           {state === undefined ? null : (
             <Text className="font-text text-body text-stone">{state}</Text>
           )}
         </Pressable>
       </Link>
+      {children}
     </View>
   );
 }

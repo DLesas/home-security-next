@@ -1,5 +1,5 @@
 /** Missed openings on the notification list use the decision the hub lets this viewer read. */
-import "./support/render";
+import { testRouter } from "./support/render";
 import { expect, test } from "bun:test";
 import {
   type AppOpBody,
@@ -14,7 +14,7 @@ import type { RequestOutcome } from "../src/hub/channel";
 import { clientScreen, screenAct } from "./support/client-screen";
 import { screenWorld, textOf } from "./support/screens";
 
-const { NotificationsScreen } = await import("../src/ui/notifications");
+const { CriticalNotices, NotificationsScreen } = await import("../src/ui/notifications");
 const START = Date.UTC(2026, 11, 4, 9, 10);
 const END = Date.UTC(2026, 11, 4, 9, 13);
 const MISSED = {
@@ -29,6 +29,55 @@ const MISSED = {
   delayed: false,
   read: false,
 } as const satisfies NotificationObject;
+
+test.each([false, true])("pressing a notification opens its page (band: %j)", async (band) => {
+  const notification = {
+    ...MISSED,
+    kind: "hub_network_changed",
+    category: "hub",
+    device: null,
+  } as const;
+  const world = await screenWorld({ notifications: [notification] });
+  const reads: unknown[] = [];
+  const client = {
+    ...world.client,
+    /** Serves the notification list and records single-row reads. */
+    request<N extends AppOpName>(op: N, body: AppOpBody<N>): Promise<RequestOutcome<N>> {
+      if (op === "notifications.list")
+        return Promise.resolve({
+          ok: true,
+          repeat: false,
+          body: { notifications: [notification] },
+        } as RequestOutcome<N>);
+      if (op === "notifications.read") {
+        reads.push(body);
+        return Promise.resolve({ ok: true, repeat: false, body: {} } as RequestOutcome<N>);
+      }
+      return Promise.resolve({ ok: false, local: "offline" });
+    },
+  };
+  const screen = clientScreen();
+  testRouter.push.mockClear();
+  try {
+    await screen.render(
+      world.wrap(createElement(band ? CriticalNotices : NotificationsScreen), client),
+    );
+    await screenAct(() => Bun.sleep(5));
+    const label = /aria-label="([^"]* — Open This home)"/u.exec(screen.html())?.[1] ?? "";
+    expect(label).toContain("The hub");
+    expect(await screen.press(label, "link")).toBe(true);
+    expect(testRouter.push).toHaveBeenCalledTimes(1);
+    expect(testRouter.push).toHaveBeenLastCalledWith("/site");
+    expect(reads).toEqual(band ? [] : [{ seqs: [notification.seq] }]);
+    if (!band) {
+      expect(textOf(screen.html())).not.toContain("Mark as read");
+      expect(client.live.getState().notifications[0]?.read).toBe(true);
+    }
+  } finally {
+    await screenAct(() => Bun.sleep(5));
+    await screen.close();
+  }
+});
 
 /** Builds the exact history record returned by the hub, including two little-endian times. */
 function decision(start: number, end: number, seq: number = MISSED.cause): HistoryRow {

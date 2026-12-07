@@ -34,13 +34,23 @@ import {
   Notice,
   Section,
 } from "./parts";
+import { useWifiStatus } from "./wifi-status";
 
 const HEALTH = ["silent", "batteryLow", "tamperOpen", "poorLink"] as const;
 
-function healthWords(t: (key: string) => string, language: string, device: DeviceObject): string {
+/** A device's problems in words, including an offline gateway or a failed Wi-Fi join. */
+function stateWords(
+  t: (key: string) => string,
+  language: string,
+  device: DeviceObject,
+  wifiNotJoined: boolean,
+  gatewayOffline = false,
+): string {
   const problems = HEALTH.filter((what) => device.health[what]).map((what) =>
     t(`devices.health.${what}`),
   );
+  if (gatewayOffline) problems.push(t("devices.gatewayOffline"));
+  if (wifiNotJoined) problems.push(t("devices.health.wifiNotJoined"));
   return problems.length === 0 ? t("devices.healthy") : listOf(problems, language);
 }
 
@@ -49,10 +59,12 @@ export function DeviceItemFacts({
   device,
   gateway,
   wifiDetails,
+  wifiNotJoined = false,
 }: {
   readonly device: DeviceObject;
   readonly gateway?: SnapshotObject["gateways"][number] | undefined;
   readonly wifiDetails?: string | undefined;
+  readonly wifiNotJoined?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const hub = useLive((s) => s.hub);
@@ -77,7 +89,7 @@ export function DeviceItemFacts({
       : (devices[device.heardBy]?.name ?? t("common.deviceNumber", { id: device.heardBy }));
   return (
     <View className="gap-3">
-      <Body>{healthWords(t, i18n.language, device)}</Body>
+      <Body>{stateWords(t, i18n.language, device, wifiNotJoined)}</Body>
       <Facts
         items={[
           ...facts,
@@ -95,27 +107,15 @@ export function DeviceItemFacts({
   );
 }
 
-/** A device's state in words: its problems, and a gateway that is offline; else "No problems". */
-function stateWords(
-  t: (key: string) => string,
-  language: string,
-  device: DeviceObject,
-  gateway: SnapshotObject["gateways"][number] | undefined,
-): string {
-  const problems = [
-    ...HEALTH.filter((what) => device.health[what]).map((what) => t(`devices.health.${what}`)),
-    ...(gateway?.offline === true ? [t("devices.gatewayOffline")] : []),
-  ];
-  return problems.length === 0 ? t("devices.healthy") : listOf(problems, language);
-}
-
 /** One row: the name with its kind and battery beneath, the state at the right; it opens the device. */
 function DeviceItem({
   device,
   gateway,
+  wifiNotJoined,
 }: {
   readonly device: DeviceObject;
   readonly gateway: SnapshotObject["gateways"][number] | undefined;
+  readonly wifiNotJoined: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const kind = t(`devices.role.${device.role}`);
@@ -129,7 +129,7 @@ function DeviceItem({
           ? t("devices.rowNoBattery", { kind })
           : t("devices.row", { kind, percent: device.batteryPercent })
       }
-      state={stateWords(t, i18n.language, device, gateway)}
+      state={stateWords(t, i18n.language, device, wifiNotJoined, gateway?.offline)}
     />
   );
 }
@@ -145,6 +145,10 @@ export function DeviceList() {
       ),
     [devices],
   );
+  const { data: wifi } = useWifiStatus(list.some(({ role }) => role !== "sensor"));
+  const notJoined = new Set(
+    wifi?.devices.filter(({ state }) => state === "notJoined").map(({ id }) => id),
+  );
   return (
     <Section label={t("devices.listTitle")}>
       <Heading level={2}>{t("devices.listTitle")}</Heading>
@@ -153,7 +157,12 @@ export function DeviceList() {
       ) : (
         <List>
           {list.map((device) => (
-            <DeviceItem key={device.id} device={device} gateway={gateways[device.id]} />
+            <DeviceItem
+              key={device.id}
+              device={device}
+              gateway={gateways[device.id]}
+              wifiNotJoined={notJoined.has(device.id)}
+            />
           ))}
         </List>
       )}

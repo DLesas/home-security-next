@@ -33,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { hasPairingCode } from "../pairing/code-arrival";
+import { useNotificationTap } from "../platform/notification-tap.native";
 import { AlarmBanner, ShellNotices, useAlarmRunning } from "./banners";
 import { useHub, useLive, useLocal } from "./hub-context";
 import { needsLinkGate } from "./link-gate";
@@ -185,6 +186,7 @@ function UnlockedShell({ parts }: { readonly parts: PhoneParts }) {
   const running = useAlarmRunning();
   const linkBefore = useRef(link.kind);
   useBackRule(path, !gate && path !== LINK_HOME);
+  useNotificationTap(!gate);
   useEffect(() => {
     const to = afterLinking(linkBefore.current, link.kind, path);
     linkBefore.current = link.kind;

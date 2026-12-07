@@ -112,7 +112,8 @@ final class NotificationService: UNNotificationServiceExtension {
         ActionReceipt(
           request: request.identifier, nonce: UUID().uuidString, action: $0, seq: alert.seq)
       }
-      var data = [ActionReceipt.tagField: decision.tag]
+      // Expo Notifications reads remote content data from the local userInfo's body entry.
+      var data: Fields = [ActionReceipt.tagField: decision.tag, "body": alert.tapFields]
       if let receipt {
         content.categoryIdentifier = receipt.category
         data[ActionReceipt.receiptField] = receipt.nonce

@@ -26,6 +26,7 @@ import { HERE } from "./words-here";
 import { PhoneAlertsSection } from "./phone-alerts";
 import { TestAlert } from "./test-alert";
 import { useAction, useHub, useLive, useRead } from "./hub-context";
+import { notificationTarget } from "./notification-target";
 import {
   Actions,
   Body,
@@ -34,10 +35,11 @@ import {
   Facts,
   Failure,
   Heading,
+  LinkRow,
   List,
-  ListItem,
   Notice,
   Section,
+  TextLink,
   Toggle,
 } from "./parts";
 
@@ -58,6 +60,16 @@ export function notificationWords(
         ? what
         : t("notifications.about", { what, device: deviceName(t, devices, n.device) });
   return n.delayed ? `${text} ${t("notifications.delayed")}` : text;
+}
+
+/** Gives both notification surfaces a link with a spoken destination. */
+function notificationLink(t: Translate, devices: Devices, n: NotificationObject, words: string) {
+  const href = notificationTarget(n);
+  const where =
+    href.startsWith("/device/") && n.device !== null
+      ? deviceName(t, devices, n.device)
+      : t(`nav.${href.slice(1) || "home"}`);
+  return { href, accessibilityLabel: t("notifications.open", { what: words, where }) };
 }
 
 /** Decodes both wall times only from the decision that raised this notification. */
@@ -139,28 +151,31 @@ function NotificationItem({
             start: formatTime(t, i18n.language, clock, window[0]),
             end: formatTime(t, i18n.language, clock, window[1]),
           });
+  const words = notificationWords(t, { devices }, n, missedOpeningTime);
+  const facts = [
+    at,
+    n.critical ? t("notifications.critical") : undefined,
+    n.read ? t("notifications.read") : t("notifications.unread"),
+  ];
+  const link = notificationLink(t, { devices }, n, [...facts, words].filter(Boolean).join(". "));
+  /** Uses the same read operation as the separate button before following an unread link. */
+  function markThisRead() {
+    onRead(n.seq);
+  }
   return (
-    <ListItem testID={`notification-${String(n.seq)}`}>
-      <Facts
-        items={[
-          at,
-          n.critical ? t("notifications.critical") : undefined,
-          n.read ? t("notifications.read") : t("notifications.unread"),
-        ]}
-      />
-      <Body>{notificationWords(t, { devices }, n, missedOpeningTime)}</Body>
+    <LinkRow
+      {...link}
+      testID={`notification-${String(n.seq)}`}
+      name={words}
+      detail={<Facts items={facts} />}
+      {...(n.read ? {} : { onPress: markThisRead })}
+    >
       {n.read ? null : (
         <Actions>
-          <Button
-            kind="quiet"
-            label={t("notifications.markRead")}
-            onPress={() => {
-              onRead(n.seq);
-            }}
-          />
+          <Button kind="quiet" label={t("notifications.markRead")} onPress={markThisRead} />
         </Actions>
       )}
-    </ListItem>
+    </LinkRow>
   );
 }
 
@@ -327,9 +342,12 @@ export function CriticalNotices() {
   return (
     <Notice kind="danger" live="assertive" testID="critical-notices">
       <Heading level={2}>{t("notifications.criticalTitle")}</Heading>
-      {critical.map((n) => (
-        <Body key={n.seq}>{notificationWords(t, { devices }, n)}</Body>
-      ))}
+      {critical.map((n) => {
+        const words = notificationWords(t, { devices }, n);
+        return (
+          <TextLink key={n.seq} label={words} {...notificationLink(t, { devices }, n, words)} />
+        );
+      })}
       <Actions>
         <Button
           kind="quiet"

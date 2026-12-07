@@ -1,11 +1,17 @@
 /**
  * Renders the app's components to HTML under `bun test`, through React Native Web, as the web
  * build does: `react-native` loads as `react-native-web` (`native-web.ts`) for the imports that
- * follow, and `expo-router` as a stand-in whose `Link` is a plain link (the router itself runs
+ * follow, and `expo-router` as a stand-in whose `Link` records navigation (the router itself runs
  * only in the build, where the browser check covers it).
  */
 import { mock } from "bun:test";
-import { createElement, useSyncExternalStore } from "react";
+import {
+  cloneElement,
+  createElement,
+  isValidElement,
+  type ReactNode,
+  useSyncExternalStore,
+} from "react";
 import { nativeWeb } from "./native-web";
 
 /** Records destinations requested by the route components under Bun. */
@@ -34,12 +40,39 @@ function subscribeToFocus(notify: () => void) {
 /** Gives the current route focus to the router stand-in. */
 const screenFocused = () => focused;
 
+/** Follows a link through the test router, including the press handler set on the link. */
+function TestLink({
+  href,
+  asChild,
+  accessibilityLabel,
+  onPress,
+  children,
+}: {
+  href: string;
+  asChild?: boolean;
+  accessibilityLabel?: string;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
+  /** Uses the route instead of letting the test DOM open a new page. */
+  function follow(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    onPress?.();
+    testRouter.push(href);
+  }
+  return asChild === true && isValidElement<{ href: string; onPress: typeof follow }>(children)
+    ? cloneElement(children, { href, onPress: follow })
+    : createElement(
+        "a",
+        { href, role: "link", "aria-label": accessibilityLabel, onClick: follow },
+        children,
+      );
+}
+
 await mock.module("react-native", () => nativeWeb);
 await mock.module("expo-router", () => ({
   router: testRouter,
-  /** Render the router's link as the web build does. */
-  Link: ({ href, children }: { href: string; children: React.ReactNode }) =>
-    createElement("a", { href }, children),
+  Link: TestLink,
   /** The stand-in has no route parameters. */
   useLocalSearchParams: () => ({}),
   /** The stand-in serves the root route. */
