@@ -147,6 +147,29 @@ function Test-HubWifiHelper([string]$Data) {
     }
     $true
   }
+  Test-Check "The Wi-Fi helper's runtime folder is private and the hub can only traverse it" {
+    $folder = Get-Item -LiteralPath (Join-Path $env:ProgramData "HSN Hub Wi-Fi") -Force
+    if ($folder.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return "is a reparse point" }
+    $acl = Get-Acl -LiteralPath $folder.FullName
+    $sidType = [System.Security.Principal.SecurityIdentifier]
+    if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner($sidType).Value -ne "S-1-5-32-544") {
+      return "owner or inheritance differs"
+    }
+    $hubSid = ((& sc.exe showsid HSNHub | Where-Object { $_ -match 'SERVICE SID:' }) -replace '^.*SERVICE SID:\s*', '').Trim()
+    $rules = @($acl.GetAccessRules($true, $true, $sidType) | Where-Object { $_.IdentityReference.Value -notin @("S-1-5-18", "S-1-5-32-544") })
+    if ($rules.Count -ne 2 -or @($rules | Where-Object { $_.IdentityReference.Value -ne $hubSid }).Count -ne 0) {
+      return "unexpected runtime folder access entries"
+    }
+    $folderRule = @($rules | Where-Object { $_.PropagationFlags -eq "None" })
+    $socketRule = @($rules | Where-Object { $_.PropagationFlags -eq "InheritOnly" })
+    if ($folderRule.Count -ne 1 -or $folderRule[0].InheritanceFlags -ne "None" -or
+        [int]$folderRule[0].FileSystemRights -ne 0x1200a9 -or $socketRule.Count -ne 1 -or
+        $socketRule[0].InheritanceFlags -ne "ObjectInherit" -or [int]$socketRule[0].FileSystemRights -ne 0x12019f -or
+        @($rules | Where-Object { $_.AccessControlType -ne "Allow" }).Count -ne 0) {
+      return "unexpected hub access to the runtime folder or socket"
+    }
+    $true
+  }
   Test-Check "The installed hub starts its helper and gets not on Wi-Fi within 15 seconds" {
     $log = Join-Path $Data "logs\HSNHub.err.log"
     $pattern = 'Windows Wi-Fi helper answered in (\d+) ms: not on Wi-Fi'
@@ -168,5 +191,8 @@ function Test-HubWifiHelperRemoved {
   Test-Check "The Wi-Fi helper service is gone (sc.exe query: 1060)" {
     & sc.exe query HSNHubWifi *> $null
     if ($LASTEXITCODE -eq 1060) { $true } else { "sc.exe query answered $LASTEXITCODE" }
+  }
+  Test-Check "The Wi-Fi helper runtime folder is gone" {
+    if (Test-Path -LiteralPath (Join-Path $env:ProgramData "HSN Hub Wi-Fi")) { "folder still exists" } else { $true }
   }
 }

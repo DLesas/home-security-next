@@ -21,9 +21,9 @@ export type WifiHelperReply = z.infer<typeof replySchema>;
 
 /** The installer protects this directory and grants the hub write access to the socket alone. */
 export function wifiHelperSocket(): string | undefined {
-  const programFiles = process.env.ProgramFiles;
-  return process.platform === "win32" && programFiles
-    ? win32.join(programFiles, "HSN Hub", "bin", "wifi-helper", "answer.sock")
+  const programData = process.env.ProgramData;
+  return process.platform === "win32" && programData
+    ? win32.join(programData, "HSN Hub Wi-Fi", "answer.sock")
     : undefined;
 }
 

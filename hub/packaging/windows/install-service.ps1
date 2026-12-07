@@ -48,16 +48,15 @@ if ($LASTEXITCODE -ne 0) {
 & sc.exe config $Service obj= $Account start= auto | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "sc.exe config failed" }
 
-# The demand helper reads only the current network. Its program and socket directory live under
-# Program Files so the hub's service account cannot replace the program, config or socket path.
+# The demand helper reads only the current network. Its program and config live under Program
+# Files. Its separate ProgramData runtime directory lets the hub connect to its socket.
 Remove-HubWifiService $Bin
-$helperFolder = Join-Path $Bin "wifi-helper"
-[System.IO.Directory]::CreateDirectory($helperFolder) | Out-Null
+$helperFolder = Get-HubWifiFolder
 $hubSid = [regex]::Match((Get-HubFolderSddl), 'S-1-5-80-[0-9-]+').Value
 if (-not $hubSid) { throw "the hub service's SID is missing" }
 # The hub may traverse this folder and connect to an inherited socket (which requires write on
 # the socket). It cannot create, delete or replace anything in the folder. Admins and SYSTEM own it.
-[HsnTree]::SetTop($helperFolder, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;$hubSid)(A;OIIO;FRFW;;;$hubSid)")
+[HsnTree]::CreatePrivateDirectory($helperFolder, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;$hubSid)(A;OIIO;FRFW;;;$hubSid)")
 $helper = Join-Path $Bin "HSNHubWifi.exe"
 Copy-Item (Join-Path $Bin "HSNHub.exe") $helper
 [xml]$helperConfig = @"
@@ -68,10 +67,11 @@ Copy-Item (Join-Path $Bin "HSNHub.exe") $helper
   <executable />
   <arguments>--host-wifi-helper</arguments>
   <startmode>Manual</startmode>
-  <logpath>%BASE%\wifi-helper</logpath>
+  <logpath />
 </service>
 "@
 $helperConfig.SelectSingleNode('/service/executable').InnerText = Join-Path $Package "packaged\$Version\bin\hsn-hub.exe"
+$helperConfig.SelectSingleNode('/service/logpath').InnerText = $helperFolder
 $helperConfig.Save((Join-Path $Bin "HSNHubWifi.xml"))
 try {
   & $helper install | Out-Null
