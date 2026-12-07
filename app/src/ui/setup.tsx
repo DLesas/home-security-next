@@ -6,11 +6,12 @@
  * "finish". What the hub refuses (a step only the hub computer may do, a rate fixed once a device
  * is paired) is shown as it answered.
  */
-import { displayName } from "@hsn/protocol/app";
+import { type AppOpReplyV2, displayName, WIFI_FROM_HUB_COMPUTER_REFUSALS } from "@hsn/protocol/app";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { type ComponentRef, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { listOf } from "../state/words";
+import { type HubOutcome, phoneRequest, refusal } from "../pairing/hub";
+import { deviceName, listOf } from "../state/words";
 import { NewList, UsbAdd } from "./devices";
 import { useAction, useHub, useLive } from "./hub-context";
 import {
@@ -21,10 +22,15 @@ import {
   Failure,
   Field,
   Heading,
+  List,
+  ListRow,
   Notice,
   Section,
   TextLink,
 } from "./parts";
+import type { TextInput } from "./text";
+import { VersionTwoFailure } from "./version-two";
+import { useWifiStatus } from "./wifi-status";
 
 /** A person's name as the app sends it: trimmed and in NFC (section 7, "Names"); undefined if the hub would refuse it. */
 export function cleanName(text: string): string | undefined {
@@ -162,24 +168,138 @@ function SiteStep() {
   );
 }
 
+const WIFI_REFUSALS = new Map<string, string>([
+  [WIFI_FROM_HUB_COMPUTER_REFUSALS.networkChanged.detail.reason, "setup.wifi.networkChanged"],
+  [WIFI_FROM_HUB_COMPUTER_REFUSALS.noSavedPassword.detail.reason, "setup.wifi.noSavedPassword"],
+  [
+    WIFI_FROM_HUB_COMPUTER_REFUSALS.helperUnavailable.detail.reason,
+    "setup.wifi.passwordReadFailed",
+  ],
+  [WIFI_FROM_HUB_COMPUTER_REFUSALS.readFailed.detail.reason, "setup.wifi.passwordReadFailed"],
+]);
+
+/** Shows each failed join immediately and lets the person reveal the full list. */
+function WifiDevices({
+  devices,
+  open,
+  onToggle,
+}: {
+  readonly devices: AppOpReplyV2<"site.wifiStatus">["devices"];
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const named = useLive((s) => s.devices);
+  const title = t("setup.wifi.devicesTitle");
+  return (
+    <>
+      {devices
+        .filter((d) => d.state === "notJoined")
+        .map(({ id }) => (
+          <Notice key={id} kind="warning">
+            <Body>
+              {t("setup.wifi.deviceWarning", { device: deviceName(t, { devices: named }, id) })}
+            </Body>
+          </Notice>
+        ))}
+      <Button
+        kind="quiet"
+        label={title}
+        onPress={onToggle}
+        expanded={open}
+        testID="setup-wifi-devices-toggle"
+      />
+      {open ? (
+        <List label={title}>
+          {devices.map(({ id, state }) => (
+            <ListRow
+              key={id}
+              name={deviceName(t, { devices: named }, id)}
+              state={t(`setup.wifi.deviceState.${state}`)}
+            />
+          ))}
+        </List>
+      ) : null}
+    </>
+  );
+}
+
+/** Edits the site's Wi-Fi and offers the network the hub computer is currently on. */
 export function WifiStep() {
   const { t } = useTranslation();
+  const { v2 } = useHub();
   const site = useLive((s) => s.site);
   const save = useAction("site.wifi");
+  const [open, setOpen] = useState(false);
+  const status = useWifiStatus(true, open);
+  const wifi = status.data;
+  const computer = wifi?.hubComputer;
+  const suggestion = computer?.state === "wifi" && !computer.sameAsSite ? computer : undefined;
+  // Keep the two write paths mutually exclusive even before a press schedules a render.
+  const saving = useRef(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [imported, setImported] = useState<HubOutcome<"site.wifiFromHubComputer">>();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const submit = () => {
+  const passwordInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const failure = imported?.ok === false ? imported : undefined;
+  const reason = failure === undefined ? undefined : refusal(failure);
+  const refusalKey = reason === undefined ? undefined : WIFI_REFUSALS.get(reason);
+
+  /** Saves the manually entered details and refreshes device status after success. */
+  function submit() {
+    if (saving.current) return;
     if (name.trim() === "") {
       setInvalid(true);
       return;
     }
+    saving.current = true;
     setInvalid(false);
+    setImported(undefined);
     void save.run({ name: name.trim(), password }).then((outcome) => {
-      if (outcome.ok) setPassword("");
+      saving.current = false;
+      if (outcome.ok) {
+        setPassword("");
+        void status.refresh();
+      }
     });
-  };
-  const current = save.outcome?.ok === true ? save.outcome.body.wifiName : (site?.wifiName ?? "");
+  }
+
+  /** Uses the shown name locally, or asks the hub to apply the network after this press. */
+  async function applySuggestion() {
+    if (saving.current || suggestion === undefined) return;
+    if (!suggestion.canReadPassword) {
+      setName(suggestion.name);
+      setInvalid(false);
+      passwordInput.current?.focus();
+      return;
+    }
+    if (v2 === undefined) return;
+    saving.current = true;
+    setImportBusy(true);
+    setImported(undefined);
+    save.clear();
+    const outcome = await phoneRequest(v2, "site.wifiFromHubComputer", { name: suggestion.name });
+    setImported(outcome);
+    if (outcome.ok) await status.refresh();
+    setImportBusy(false);
+    saving.current = false;
+    if (
+      !outcome.ok &&
+      refusal(outcome) === WIFI_FROM_HUB_COMPUTER_REFUSALS.networkChanged.detail.reason
+    )
+      void status.refresh();
+  }
+
+  /** Opens or closes the device status disclosure. */
+  function toggleDevices() {
+    setOpen((previous) => !previous);
+  }
+
+  const current =
+    (imported?.ok === true ? imported.value.wifiName : undefined) ??
+    (save.outcome?.ok === true ? save.outcome.body.wifiName : (site?.wifiName ?? ""));
   return (
     <Section label={t("setup.wifi.title")}>
       <Heading level={2}>{t("setup.wifi.title")}</Heading>
@@ -187,6 +307,19 @@ export function WifiStep() {
       <Body>
         {current === "" ? t("setup.wifi.currentNone") : t("setup.wifi.current", { name: current })}
       </Body>
+      {suggestion === undefined ? null : (
+        <Actions>
+          <Body muted>{t("setup.wifi.hubNetwork", { name: suggestion.name })}</Body>
+          <Button
+            kind="quiet"
+            label={t(suggestion.canReadPassword ? "setup.wifi.useNetwork" : "setup.wifi.useName")}
+            onPress={() => void applySuggestion()}
+            busy={importBusy}
+            disabled={save.busy}
+            testID={suggestion.canReadPassword ? "setup-wifi-use-network" : "setup-wifi-use-name"}
+          />
+        </Actions>
+      )}
       <Field
         label={t("setup.wifi.nameLabel")}
         value={name}
@@ -197,6 +330,7 @@ export function WifiStep() {
       />
       <Field
         label={t("setup.wifi.passwordLabel")}
+        inputRef={passwordInput}
         value={password}
         onChange={setPassword}
         secure
@@ -209,16 +343,25 @@ export function WifiStep() {
           label={t("setup.wifi.submit")}
           onPress={submit}
           busy={save.busy}
+          disabled={importBusy}
           testID="setup-wifi-submit"
         />
       </Actions>
-      {save.outcome === undefined ? null : save.outcome.ok ? (
+      {imported?.ok === true || save.outcome?.ok === true ? (
         <Notice kind="ok" live="polite">
-          <Body>{t("setup.wifi.saved")}</Body>
+          <Body>{t(imported?.ok === true ? "setup.wifi.importSaved" : "setup.wifi.saved")}</Body>
         </Notice>
-      ) : (
+      ) : failure !== undefined ? (
+        <VersionTwoFailure
+          outcome={failure}
+          {...(refusalKey === undefined ? {} : { text: t(refusalKey) })}
+        />
+      ) : save.outcome !== undefined ? (
         <Failure outcome={save.outcome} />
-      )}
+      ) : null}
+      {wifi !== undefined && wifi.version > 0 && wifi.devices.length > 0 ? (
+        <WifiDevices devices={wifi.devices} open={open} onToggle={toggleDevices} />
+      ) : null}
     </Section>
   );
 }

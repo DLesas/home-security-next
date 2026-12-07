@@ -30,6 +30,7 @@ import {
   Section,
   TextLink,
 } from "./parts";
+import { useWifiStatus } from "./wifi-status";
 
 /** A whole number typed in a field, `learn` where the setting has it, or nothing (keep as is). */
 export function numberOrKeep(text: string, learn = false): number | "learn" | undefined | null {
@@ -288,6 +289,13 @@ export function DeviceDetail({ id }: { readonly id: number }) {
   const shown = useRead("device.show", { device: id }, undefined);
   const device = stored ?? (shown.data?.ok === true ? shown.data.body.device : undefined);
   const current = shown.data?.ok === true ? shown.data.body.settings : undefined;
+  const usesWifi = device?.role === "siren" || device?.role === "gateway";
+  const { data: wifi } = useWifiStatus(usesWifi);
+  const wifiState = wifi?.devices.find((entry) => entry.id === id)?.state ?? "unknown";
+  const wifiDetails =
+    usesWifi && wifi !== undefined && wifi.version > 0
+      ? t(`deviceDetail.wifiState.${wifiState}`)
+      : undefined;
   if (device === undefined) {
     return shown.data !== undefined && !shown.data.ok ? (
       <Failure outcome={shown.data} />
@@ -299,7 +307,7 @@ export function DeviceDetail({ id }: { readonly id: number }) {
     <>
       <Section label={device.name}>
         <Heading level={2}>{device.name}</Heading>
-        <DeviceItemFacts device={device} />
+        <DeviceItemFacts device={device} wifiDetails={wifiDetails} />
       </Section>
       {Platform.OS !== "web" &&
       (device.state === "resetByOwner" || device.state === "provisioning") ? (

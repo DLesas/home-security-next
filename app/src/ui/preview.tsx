@@ -2,7 +2,7 @@
  * A preview of the screens in a development build, to see each one on the simulators before a
  * phone can link (`preview-env.ts`; loaded by the root under `__DEV__` only, so no release bundle
  * holds it). It is not a hub: the client's channel is stopped, the live store is set to a house of
- * four devices, the reads the screens make are answered from the fixtures below, and the phone's
+ * sample devices, the reads the screens make are answered from the fixtures below, and the phone's
  * parts (`phone-parts.tsx`) are stand-ins set to the state asked. Changes are refused as by a hub
  * that went away.
  *
@@ -25,6 +25,7 @@ import {
   type AppOpBody,
   type AppOpName,
   type AppOpReply,
+  type AppOpReplyV2,
   type DeviceObject,
   formatLinkQr,
   type GroupObject,
@@ -82,7 +83,20 @@ const DEVICES: readonly DeviceObject[] = [
   device(2, "back-door", "sensor", 12, { batteryLow: true }),
   device(3, "hall-siren", "siren", null),
   device(4, "garage-gateway", "gateway", null),
+  device(7, "landing-siren", "siren", null),
+  device(8, "shed-gateway", "gateway", null),
 ];
+
+const WIFI_STATUS: AppOpReplyV2<"site.wifiStatus"> = {
+  version: 2,
+  hubComputer: { state: "wifi", name: "Example-Net", sameAsSite: false, canReadPassword: true },
+  devices: [
+    { id: 3, state: "current" },
+    { id: 4, state: "waiting" },
+    { id: 7, state: "notJoined" },
+    { id: 8, state: "unknown" },
+  ],
+};
 
 const MODES: readonly ModeObject[] = [
   { id: 1, name: "Away", fixed: "away", groups: [1], revision: 1 },
@@ -348,6 +362,14 @@ export function startPreview(real: HubClient): HubClient {
     request: (op, body) => {
       const answer = reply(op, body);
       return answer === undefined ? real.request(op, body) : Promise.resolve(answer);
+    },
+    v2: {
+      /** Supplies the preview Wi-Fi status through the same channel as a real hub. */
+      async forward(op, body) {
+        if (op === "site.wifiStatus") return { ok: true, body: WIFI_STATUS, repeat: false };
+        return real.v2?.forward(op, body) ?? { ok: false, local: "offline" };
+      },
+      onNewEvent: real.v2?.onNewEvent ?? (() => () => undefined),
     },
   };
   // Again once the stopped channel's last word is in.

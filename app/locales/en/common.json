@@ -368,14 +368,29 @@
     },
     "wifi": {
       "title": "3. Wi-Fi for devices",
-      "intro": "Sirens and Wi-Fi gateways join this network. The hub keeps the password and gives it only to the boards you add; it is entered here, on the hub computer, so it does not cross the home network.",
+      "intro": "Sirens and Wi-Fi gateways join this network. The hub keeps the password and gives it only to the boards you add.",
       "current": "Network now: {{name}}",
       "currentNone": "No network set yet.",
       "nameLabel": "Network name",
       "passwordLabel": "Network password",
       "nameError": "Enter the network's name.",
       "submit": "Save the Wi-Fi details",
-      "saved": "Wi-Fi details saved."
+      "saved": "Wi-Fi details saved.",
+      "hubNetwork": "The hub computer is on {{name}}.",
+      "useNetwork": "Use this network",
+      "useName": "Use this name",
+      "importSaved": "Saved. Your devices switch over by themselves.",
+      "networkChanged": "The hub computer has moved to another network. Check the name and try again.",
+      "noSavedPassword": "The hub computer has no saved password for this network. Type it below.",
+      "passwordReadFailed": "The hub could not read the password from its computer. Type it below.",
+      "devicesTitle": "Devices and this Wi-Fi",
+      "deviceWarning": "{{device}} could not join this Wi-Fi. Check the name and the password.",
+      "deviceState": {
+        "current": "Has these details",
+        "waiting": "Waiting to receive them",
+        "notJoined": "Could not join",
+        "unknown": "Not known yet"
+      }
     },
     "devices": {
       "title": "4. Devices",
@@ -826,6 +841,12 @@
     "newPersonOnly": "This is the hub computer's browser, which belongs to no one, so it can make a code only for a new person."
   },
   "deviceDetail": {
+    "wifiState": {
+      "current": "Wi-Fi: has the current details",
+      "waiting": "Wi-Fi: waiting for the new details",
+      "notJoined": "Wi-Fi: could not join with the new details",
+      "unknown": "Wi-Fi: not known yet"
+    },
     "unknown": "This device is not known to this browser.",
     "keepEmpty": "Leave a field empty to keep it as it is.",
     "keepEmptyDefault": "Leave empty for the hub's usual length.",

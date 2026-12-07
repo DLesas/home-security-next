@@ -407,6 +407,7 @@ export function Button({
   busy = false,
   disabled = false,
   wide = false,
+  expanded,
   testID,
 }: {
   readonly label: string;
@@ -416,6 +417,8 @@ export function Button({
   readonly disabled?: boolean;
   /** Full width (the state field's actions on a phone). */
   readonly wide?: boolean;
+  /** The state of the content this disclosure button toggles. */
+  readonly expanded?: boolean;
   readonly testID?: string | undefined;
 }) {
   const { t } = useTranslation();
@@ -427,6 +430,7 @@ export function Button({
       aria-label={label}
       aria-disabled={off}
       aria-busy={busy}
+      aria-expanded={expanded}
       disabled={off}
       onPress={onPress}
       testID={testID}
@@ -609,6 +613,7 @@ export function Field({
   autoComplete,
   testID,
   onSubmit,
+  inputRef,
 }: {
   readonly label: string;
   readonly hint?: string;
@@ -619,6 +624,7 @@ export function Field({
   readonly autoComplete?: "name" | "off" | "new-password";
   readonly testID?: string;
   readonly onSubmit?: () => void;
+  readonly inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -632,6 +638,7 @@ export function Field({
   return (
     <Labelled label={label} hint={hint} hintId={hintId} error={error} errorId={errorId}>
       <TextInput
+        ref={inputRef}
         aria-label={label}
         aria-describedby={described === "" ? undefined : described}
         aria-invalid={error !== undefined}

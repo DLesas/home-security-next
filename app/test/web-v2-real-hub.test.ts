@@ -1,18 +1,27 @@
 /** The web build's version 2 requests and live events over a real hub's app listener. */
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
 import { nodeSha256 } from "@hsn/protocol";
-import { type AppEventV2, parseConsoleFragment } from "@hsn/protocol/app";
+import {
+  APP_OPS_V2,
+  type AppEventV2,
+  parseConsoleFragment,
+  WIFI_FROM_HUB_COMPUTER_REFUSALS,
+} from "@hsn/protocol/app";
 import { imageFileName, storeFolder } from "../../hub/src/shell/firmware/store";
+import { GATEWAY, seedHome } from "../../hub/test/relay/home";
 import { fileBytes, imageRow, S1, siteSnapshot } from "../../hub/test/unit/firmware/support";
 import type { HubClient } from "../src/hub/client";
 import { createWebHubClient } from "../src/hub/start.web";
 import { type Connect, realTimers } from "../src/hub/wire";
 import { phoneRequest } from "../src/pairing/hub";
 import { memoryRecordStore } from "../src/platform/client-key";
+import { clientScreen, screenAct } from "./support/client-screen";
 import { seedPairingSite } from "./support/pairing-site";
 import { connectFrom, type RealHub, startRealHub, stopAllHubs } from "./support/real-hub";
+import { screenWorld, textOf } from "./support/screens";
 import { busHub, lockManager } from "./support/tabs";
 
 /** Links the browser to the hub's own console without exposing the one-time code. */
@@ -175,4 +184,95 @@ test("the follower sends a rollout through the owner, both see its event, and ve
   });
   expect(sessions).toEqual(["owner", "follower"]);
   follower.close();
+}, 30_000);
+
+const EXAMPLE_NETWORK = "Example-Net";
+const DISCLOSURE = "Devices and this Wi-Fi";
+let wifiClient: HubClient | undefined;
+let wifiScreen: ReturnType<typeof clientScreen> | undefined;
+
+afterEach(async () => {
+  if (wifiScreen !== undefined) {
+    await screenAct(() => Bun.sleep(10));
+    await wifiScreen.close();
+    wifiScreen = undefined;
+  }
+  wifiClient?.stop();
+  wifiClient = undefined;
+});
+
+/** Opens a real version 2 console session for the Wi-Fi tests. */
+async function wifiConsole(prepare?: Parameters<typeof startRealHub>[0]) {
+  const hub = await startRealHub(prepare);
+  const client = createWebHubClient({
+    connect: connectFrom(hub.consoleOrigin),
+    records: memoryRecordStore(),
+    timers: realTimers,
+    app: "0.1.0",
+  });
+  wifiClient = client;
+  client.start();
+  await linkConsole(hub, client);
+  expect(await until(() => client.live.getState().rev !== null)).toBe(true);
+  return { client, v2: client.v2 ?? expect.unreachable("no version 2 channel") };
+}
+
+test("the real Wi-Fi section shows the paired gateway only after saving the site Wi-Fi", async () => {
+  const { client, v2 } = await wifiConsole(seedHome);
+  const { WifiStep } = await import("../src/ui/setup");
+  const world = await screenWorld({});
+  const shown = clientScreen();
+  wifiScreen = shown;
+  const sent = spyOn(v2, "forward");
+  await shown.render(world.wrap(createElement(WifiStep), client));
+
+  /** Reads the hub's actual response to one of this mounted section's requests. */
+  async function readStatus(index: number) {
+    expect(await until(() => sent.mock.calls.length > index)).toBe(true);
+    expect(sent.mock.calls[index]).toEqual(["site.wifiStatus", {}]);
+    const dispatch = sent.mock.results[index];
+    if (dispatch?.type !== "return") return expect.unreachable("no Wi-Fi status request");
+    const outcome = await reply(dispatch.value);
+    if (outcome === "no reply" || !outcome.ok) return expect.unreachable("no Wi-Fi status reply");
+    const checked = APP_OPS_V2["site.wifiStatus"].reply.safeParse(outcome.body);
+    if (!checked.success) return expect.unreachable("invalid Wi-Fi status reply");
+    await Bun.sleep(10);
+    return checked.data;
+  }
+
+  await screenAct(async () => {
+    expect(await readStatus(0)).toEqual({
+      version: 0,
+      hubComputer: { state: "unknown" },
+      devices: [{ id: GATEWAY, state: "unknown" }],
+    });
+  });
+  expect(textOf(shown.html())).toContain("No network set yet.");
+  expect(textOf(shown.html())).not.toContain(DISCLOSURE);
+  expect(textOf(shown.html())).not.toContain("The hub computer is on");
+
+  expect(await shown.enter("Network name", EXAMPLE_NETWORK)).toBe(true);
+  expect(await shown.enter("Network password", "example-password")).toBe(true);
+  await screenAct(async () => {
+    expect(await shown.pressByTestId("setup-wifi-submit")).toBe(true);
+    const status = await readStatus(1);
+    expect(status.version).toBeGreaterThanOrEqual(1);
+    expect(status.hubComputer).toEqual({ state: "unknown" });
+  });
+
+  expect(textOf(shown.html())).toContain("Wi-Fi details saved.");
+  expect(textOf(shown.html())).toContain(DISCLOSURE);
+  expect(textOf(shown.html())).not.toContain("The hub computer is on");
+  expect(shown.html()).not.toContain("setup-wifi-use-network");
+  expect(shown.html()).not.toContain("setup-wifi-use-name");
+  expect(await shown.pressByTestId("setup-wifi-devices-toggle")).toBe(true);
+  expect(textOf(shown.html())).toContain("gateway Not known yet");
+  sent.mockRestore();
+}, 30_000);
+
+test("the real hub refuses importing Wi-Fi without its host helper", async () => {
+  const { v2 } = await wifiConsole();
+  expect(
+    await reply(phoneRequest(v2, "site.wifiFromHubComputer", { name: EXAMPLE_NETWORK })),
+  ).toEqual({ ok: false, error: WIFI_FROM_HUB_COMPUTER_REFUSALS.helperUnavailable });
 }, 30_000);
