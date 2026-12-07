@@ -5,13 +5,14 @@ Written 2026-11-27, before the parts arrived. It does two things:
 1. It adapts the bench checklist in [M1b-platform-layer.md](M1b-platform-layer.md) to the parts that were ordered, which are fewer than [dev-board-choice.md](dev-board-choice.md) lists.
 2. It records a check of the radio driver against Semtech's SX1261/2 datasheet, which that report asks for before the first run (its ‡ 1).
 
-One board with nothing wired was flashed and added to the hub on 2026-12-01, its radio was wired on 2026-12-02, and a second board ran as the sensor over the radio on 2026-12-04: see the dated sections under "Steps". The siren's wiring and the door contact have not been tried. "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
+One board with nothing wired was flashed and added to the hub on 2026-12-01, its radio was wired on 2026-12-02, a second board ran as the sensor over the radio on 2026-12-04, and the decisions of that day were tried on both boards on 2026-12-07: see the dated sections under "Steps". The siren's wiring and the door contact have not been tried. "‡ n" means row n of the ‡ table in M1b-platform-layer.md.
 
 ## Short answer
 
 - **The radio's command codes are right.** All 31 codes the driver uses, the order and size of their arguments, and every constant marked "from memory" match datasheet Rev 2.2. Nothing has to change before the first run.
 - **The datasheet raises three points the driver does not cover.** One is a small fault worth fixing (a missed interrupt can leave the gateway deaf until its next transmit). Two are timing and power facts to measure on the bench. See "Datasheet check".
 - **Gateway and sensor work over the radio (2026-12-04).** Door reports, the countdown, the alarm decision, disarming, tamper, a site move and the sensor's own alarm with the hub or gateway lost all passed on two boards, with the door driven by a bench option in place of a contact. Four faults and four points for a decision came out of it; the section says what was fixed and decided the same day.
+- **The decisions of 2026-12-04 hold on the boards (2026-12-07).** The missed-opening notification, the removal message, heartbeats 5 minutes apart when short of airtime, the 630 s silence floor and the fix for the gateway's return all passed, and Wi-Fi details reached the gateway on USB and the sensor over the radio. One fault came out of it and is fixed: a sensor that lost power looked as if it had missed door changes.
 - **Door to siren can be tested with the parts bought.** Pairing from a phone cannot: the pairing code is shown on the e-paper display, which was not ordered. Boards are added over USB with `hsn usb add`.
 
 ## The parts on the bench
@@ -299,6 +300,47 @@ Two other ways were tried first and dropped. Switching the pulls from the Mac th
 - **A removed sensor can still think it is armed.** `device remove` deletes the key at once. A sensor last told `armed` never hears the disarm or the removal, so it buzzes and sounds its own alarm at each opening until it is reset. The command gives no warning of this. **Decided (D149):** a removed device is told with a new message, Removed (0x85), and forgets its pairing. The firmware's side is commit `b0e35eb`.
 - **`hsn status` does not show a silent sensor.** After `sensor_silent` the table still said `armed closed`. **Fixed** in commit `777aa2a`: a `CONTACT` column, `ok` or `silent`.
 - **Skipped heartbeats delay everything the hub sends.** With 15 s heartbeats at DR3 the sensor went under a fifth of its airtime and sent no heartbeat for the next 21 minutes, until it was paired again; skipping is as designed. In that time arming, settings and a site move reached it only in replies to door and cover reports. **Decided (D150):** heartbeats never stop; short of airtime they come no closer together than 5 minutes. The firmware's side is commit `6002e0b`.
+
+### The decisions of 2026-12-04 on the boards, and Wi-Fi details over the radio (2026-12-07)
+
+Both boards were flashed by cable with 0.1.5 built from `main` at `51d9117`: the gateway as before, the sensor with the bench door option. The hub ran from `main`, and from 11:37 UTC from `9693dce`. No siren was wired. The site's Wi-Fi was set to a made-up network that does not exist, so "could not join" below is the expected answer. Times are UTC.
+
+**What was decided or fixed on 2026-12-04, now tried.**
+
+| Case | Seen |
+| --- | --- |
+| A door opened and closed while armed with every report lost (D148) | The hub was stopped for 100 s across an opening and a closing. The sensor's next report gave `door_changes_missed` with 2 changes and the window they fell in (09:54:59 to 09:57:26), as a critical notification, beside `local_alarm_reported` |
+| The gateway away for 701 s while armed (fault 8) | `gateway_offline` 60.0 s after its last packet. After its return no `sensor_silent` was raised; the sensor's next report arrived 44 s later |
+| Heartbeats when short of airtime (D150) | At DR2 with 15 s heartbeats the sensor went short of airtime after 13 minutes. Heartbeats then came 300.46 s apart (4 intervals seen in two runs); door and cover reports went on in between, and the hub raised no silence |
+| Silence is never called sooner than 630 s | The sensor, armed and on 5-minute heartbeats, was held in reset: `sensor_silent`, critical, 630.002 s after its last packet |
+| A removed sensor is told (D149) | `device remove door1` left it as `removing`. Removed (0x85) answered its next two packets 15 s later, and it sent nothing more. 45 s after that the hub recorded `device_told_removed` and deleted the key. `usb add` paired the same board again, with no erase, as device 5 with a new address |
+| The countdown's seconds in a late reply | A heartbeat reply sent 1.08 s after the heartbeat said 14 s with 13.58 s left; at the heartbeat's arrival 14.66 s were left |
+| The USB link (fault 6) | No `connection failed 0` in the 1 hour 20 minutes the gateway was plugged in and running on 0.1.5, on top of the 57 minutes on 0.1.4. Still short of proof |
+
+**Wi-Fi details to devices already paired (D151, [wifi-setup-design.md](../wifi-setup-design.md) section 3).**
+
+| Case | Seen |
+| --- | --- |
+| To the gateway on USB | `hsn site wifi` sent Wi-Fi details (0x86); the gateway's Hello 10 ms later reported that it holds version 1 |
+| To the sensor over the radio | An update was offered so that the sensor would ask. Its update query said Wi-Fi version 0; the hub sent the details 112 ms later; the sensor's next query, 102 ms on, said version 1 and the offer followed. The sensor then tried the network for 31 s and reported that it could not join, and the rollout held it as needing a phone |
+| After a power loss | Both boards still reported version 1 when they were plugged in again an hour later |
+| A sensor paired after the change | Its first Started already reported the current version, from the pairing data |
+| The password | In no hub log line and in no `hsn log` output |
+
+**Site moves.** To DR2: 54 s. Back to DR5: 30 s once the sensor was sending again.
+
+**Fault 10: a sensor that lost power looked as if it had missed hundreds of door changes.** The sensor keeps its door change count, with its settings version, in memory that survives a reset and is lost with power. After the boards were unplugged and plugged in again the count started from 0. The hub compared it with the count it held and recorded `door_changes_missed` with 211 changes, twice, as a critical notification because the sensor was armed. A battery change would do the same in a home. The `door_state_unexpected` raised by the same heartbeat was true: the door had closed while the board had no power.
+
+**Fault 10 fixed.** Merge `9693dce`: a Started with settings version 0 or a power-on reset cause clears the count the hub holds, and a status that carries settings version 0 is not judged on its count; the door's state is still compared ([hub-design.md](../hub-design.md) section 7). On the boards, a restart that came up with settings version 0 and count 0 raised neither record. The power-loss order itself was not run again on the boards; scenario tests cover it. One gap is left: a hub restart between such a Started and the sensor's next status reloads the old count.
+
+**Small things seen.**
+
+- Releasing a board from a reset held through its debug port left it stopped once more; a second reset through the same port started it. This is the bench method, not the firmware's own restart.
+- `hsn usb list` went on showing a removed board as paired to this hub, because it shows the last Identity the board gave.
+- `hsn log` does not show the packets received from a device while it is `removing`.
+- The sensor's log text for "Wi-Fi details not joined" is 27 bytes, longer than the 24 a log entry carries over the radio; it is to be shortened at the next firmware change.
+
+**Not tried:** the siren, a real Wi-Fi network (so no update was fetched), and reading a saved Wi-Fi password from the hub computer, which waits for the trial on a Windows PC.
 
 ## What these parts cannot test
 
