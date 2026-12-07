@@ -27,23 +27,21 @@ import { type Mono, mono, MICROS_PER_MILLISECOND } from "../model/time.ts";
 import { sirenRow, triggerRow } from "./alarm.ts";
 import { countdownRow, judgeEnded } from "./doors.ts";
 import { type Changing, decide, each, type Out, then, unchanged, writeNow } from "./out.ts";
-import type {
-  AlarmRun,
-  AlarmSiren,
-  AlarmSlice,
-  Countdown,
-  DoorReport,
-  SensorArming,
-  SirenRestore,
-  Trigger,
+import {
+  type AlarmRun,
+  type AlarmSiren,
+  type AlarmSlice,
+  type Countdown,
+  type DoorReport,
+  RESET_CAUSE_POWER_ON,
+  type SensorArming,
+  type SirenRestore,
+  type Trigger,
 } from "./state.ts";
 import { afterSeconds, secondsUntil } from "./time.ts";
 
 type Boot = Extract<HubEvent, { readonly kind: "boot" }>;
 type Accepted = Extract<DomainMessage, { readonly kind: "accepted" }>;
-
-/** ESP-IDF's reset reason for a power-on (`ESP_RST_POWERON`), as Started carries it (§6). */
-export const RESET_CAUSE_POWER_ON = 1;
 
 /**
  * A time saved in an earlier run, on this boot's clock with no downtime counted: `bootAt` plus
