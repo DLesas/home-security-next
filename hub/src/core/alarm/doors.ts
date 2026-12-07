@@ -3,8 +3,8 @@
  * countdown"; section 7, "Late door reports"; AL2b, AL3, AL4, D50, D67, D86, D106, D114).
  *
  * Only door changed reports start a countdown, sound a siren or change an arming state: they are
- * committed before they are answered, so they cannot be replayed (section 5). A heartbeat that
- * shows a door state or change count the hub did not expect is a warning, nothing more (D114).
+ * committed before they are answered, so they cannot be replayed (section 5). Once there is a
+ * comparable baseline, an unexpected door state or count in a heartbeat gives a warning (D114).
  */
 import { ok } from "neverthrow";
 import { concatBytes, MessageType, type MessageOf } from "@hsn/protocol";
@@ -22,7 +22,12 @@ import {
 import { addTrigger, type SirenSource, waitForClose } from "./alarm.ts";
 import { setArm } from "./arm-state.ts";
 import { type Changing, decide, then, unchanged, writeNow } from "./out.ts";
-import type { AlarmSlice, Countdown, SensorArming } from "./state.ts";
+import {
+  type AlarmSlice,
+  type Countdown,
+  RESET_CAUSE_POWER_ON,
+  type SensorArming,
+} from "./state.ts";
 import { afterSeconds, secondsUntil } from "./time.ts";
 
 type Accepted = Extract<DomainMessage, { readonly kind: "accepted" }>;
@@ -76,11 +81,33 @@ function withSensor(
   return { ...slice, sensors: new Map(slice.sensors).set(sensor, { ...arming, lastAcceptedMs }) };
 }
 
+/** Takes the reported state and count as the baseline for the next status comparison. */
+function withDoorStatus(arming: SensorArming, status: SensorStatus): SensorArming {
+  const open = status.flags.doorOpen;
+  return {
+    ...arming,
+    door: { open, changeCount: status.doorChangeCount },
+    doorNow: open,
+    doorWarned: false,
+    changesWarned: undefined,
+  };
+}
+
 /** Applies any status rules and remembers when this sensor was heard. */
 export function onSensorPacket(slice: AlarmSlice, ctx: Context, accepted: Accepted): Changing {
   const arming = slice.sensors.get(accepted.device);
   if (arming === undefined) return unchanged(slice);
-  const status = sensorStatus(accepted.message);
+  const { message, newest } = accepted;
+  if (
+    newest &&
+    message.type === MessageType.Started &&
+    (message.settingsVersion === 0 || message.resetCause === RESET_CAUSE_POWER_ON)
+  ) {
+    // Started carries no count. Keep the last door state until a status gives us a new baseline.
+    const heard = { ...arming, door: { open: arming.door?.open, changeCount: undefined } };
+    return unchanged(withSensor(slice, accepted.device, heard, ctx.now.wall));
+  }
+  const status = sensorStatus(message);
   const local =
     accepted.newest && status?.flags.localAlarmSounded === true
       ? decide(ctx, "now", {
@@ -92,6 +119,11 @@ export function onSensorPacket(slice: AlarmSlice, ctx: Context, accepted: Accept
   return then(local, (current) => {
     if (status?.type === MessageType.DoorChanged)
       return onDoorReport(current, ctx, accepted, status);
+    const awaitingBaseline = arming.door !== undefined && arming.door.changeCount === undefined;
+    if (newest && status !== undefined && (status.settingsVersion === 0 || awaitingBaseline)) {
+      const heard = withDoorStatus(arming, status);
+      return unchanged(withSensor(current, accepted.device, heard, ctx.now.wall));
+    }
     if (accepted.newest && status?.type === MessageType.Heartbeat)
       return onHeartbeat(current, ctx, accepted, status);
     const heard =
@@ -140,7 +172,7 @@ function onHeartbeat(
   const door = arming.door;
   const stateDiffers = door !== undefined && door.open !== status.flags.doorOpen;
   const countAhead =
-    door === undefined ? 0 : changesBetween(door.changeCount, status.doorChangeCount);
+    door?.changeCount === undefined ? 0 : changesBetween(door.changeCount, status.doorChangeCount);
   const warnState = stateDiffers && !arming.doorWarned;
   const warnCount = countAhead > 0 && arming.changesWarned !== status.doorChangeCount;
   const next: SensorArming = {
@@ -176,19 +208,12 @@ function onDoorReport(
   const sensor = accepted.device;
   const arming = slice.sensors.get(sensor);
   if (arming === undefined) return unchanged(slice);
+  const previousCount = arming.door?.changeCount;
   const missed =
-    accepted.newest && arming.door !== undefined
-      ? changesBetween(arming.door.changeCount, status.doorChangeCount) - 1
+    accepted.newest && status.settingsVersion !== 0 && previousCount !== undefined
+      ? changesBetween(previousCount, status.doorChangeCount) - 1
       : 0;
-  const heard = accepted.newest
-    ? {
-        ...arming,
-        door: { open: status.flags.doorOpen, changeCount: status.doorChangeCount },
-        doorNow: status.flags.doorOpen,
-        doorWarned: false,
-        changesWarned: undefined,
-      }
-    : arming;
+  const heard = accepted.newest ? withDoorStatus(arming, status) : arming;
   const recorded = withSensor(slice, sensor, heard, ctx.now.wall);
   const counted =
     missed > 0

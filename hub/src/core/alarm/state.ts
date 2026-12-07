@@ -10,11 +10,14 @@ import type { AlarmTriggerKind, ArmState } from "../model/rows.ts";
 import { type Mono, mono } from "../model/time.ts";
 import type { TimerOf } from "../model/timers.ts";
 
-/** What the newest door changed report said (section 8): the door rules act on nothing else. */
+/** ESP-IDF's reset reason for a power-on (`ESP_RST_POWERON`), as Started carries it (§6). */
+export const RESET_CAUSE_POWER_ON = 1;
+
+/** The door status used for comparisons with the sensor's next report (section 8). */
 export interface DoorReport {
-  readonly open: boolean;
-  /** The door change count it carried (§6), for `door_changes_missed`. */
-  readonly changeCount: number;
+  readonly open: boolean | undefined;
+  /** The door change count (§6), undefined after a cold Started until the next status. */
+  readonly changeCount: number | undefined;
 }
 
 /** One sensor's arming (section 8, the four states; D50, D67, D74). */
@@ -25,7 +28,7 @@ export interface SensorArming {
   readonly armedMono: Mono | null;
   /** Its entry countdown in seconds (D86), 0 sounding at once. */
   readonly countdownS: number;
-  /** The newest door changed report, or undefined before the first. */
+  /** The door state and count to compare against, or undefined before a baseline is set. */
   readonly door: DoorReport | undefined;
   /** Whether the newest status packet of any kind showed the door open: arming's check (D50). */
   readonly doorNow: boolean | undefined;
