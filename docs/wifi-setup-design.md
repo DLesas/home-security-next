@@ -1,6 +1,6 @@
 # Wi-Fi from the hub computer, and a Wi-Fi change that reaches paired devices
 
-Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). Section 3 is specified in [protocol.md](protocol.md) and built (2026-12-05), not yet tried on boards. Of section 2, the command, the line in `hsn site show` and the moved-network notification are built (2026-12-05); the installer's offer and the app's suggestion are not. The saved password has not been read for real on any system yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
+Written 2026-12-04 for D151. The product owner chose on 2026-12-04 (section 5). The product owner chose again on 2026-12-07 (section 6, D152). Section 3 is specified in [protocol.md](protocol.md), built (2026-12-05) and tried on two boards on 2026-12-07: a gateway on USB and a sensor over LoRa ([M1b-bench-first-run.md](spikes/M1b-bench-first-run.md)); no siren has been tried. Of section 2, the command, the line in `hsn site show` and the moved-network notification are built (2026-12-05); the installer's offer and the app's suggestion are not. The saved password has not been read for real on any system yet. "‡" marks a value or a system behaviour to be measured before it is relied on.
 
 ## 1. What exists today
 
@@ -80,6 +80,11 @@ Built on 2026-12-05, firmware and hub. The rules are in [protocol.md](protocol.m
 3. **A siren or a gateway tries new details before it gives up the old ones.**
 4. **Built first: a Wi-Fi change that reaches paired devices** ([protocol.md](protocol.md) section 7, "Changing the site's Wi-Fi"). Then the command, the app's suggestion and the installer's offer.
 
-## 6. Still open
+## 6. Chosen by the product owner on 2026-12-07 (D152)
 
-- **Reading the password when the request comes from the phone.** The app cannot raise a permission prompt on the hub computer. Either the password is typed in the app, or the installer sets up a small helper on the hub computer, with administrator rights, that the hub may ask for the password of the network the computer is on. With the helper, "use this computer's Wi-Fi" and the new-router notification work from the phone with one tap. Asked on 2026-12-04; not yet answered.
+The open point was how the hub gets the password when the request comes from the phone: the app cannot raise a permission prompt on the hub computer.
+
+1. **A helper on Windows.** The installer sets up a small helper with administrator rights. The hub asks it for the name and the saved password of the network the computer is on. Being built; the real read waits for a trial on a Windows PC with Wi-Fi ‡.
+2. **A person asks every time.** The hub never changes the site's Wi-Fi by itself. When its computer moves to another network it notifies, as chosen on 2026-12-04, and the app then offers that network with one tap. Rejected: switching automatically when the old network is out of range.
+3. **Out of the way in the app.** Nothing about Wi-Fi on the home screen. The suggestion appears on the Wi-Fi page only when the computer's network differs from the site's. Each siren's and gateway's state (has the details, waiting, could not join, not known) is low on that page and on the device's own page. Only a failure is brought to the person, by the notification of section 3.
+4. **macOS and Linux have no helper.** There the password is typed, or read by the command with the system's own prompt where the system allows it.
