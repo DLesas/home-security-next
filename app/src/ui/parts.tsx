@@ -350,7 +350,9 @@ export function LinkRow({
           )}
         </Pressable>
       </Link>
-      {children}
+      {children === undefined || children === null ? null : (
+        <View className="pb-4">{children}</View>
+      )}
     </View>
   );
 }
