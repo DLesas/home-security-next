@@ -48,9 +48,11 @@ function healthWords(t: (key: string) => string, language: string, device: Devic
 export function DeviceItemFacts({
   device,
   gateway,
+  wifiDetails,
 }: {
   readonly device: DeviceObject;
   readonly gateway?: SnapshotObject["gateways"][number] | undefined;
+  readonly wifiDetails?: string | undefined;
 }) {
   const { t, i18n } = useTranslation();
   const hub = useLive((s) => s.hub);
@@ -86,6 +88,7 @@ export function DeviceItemFacts({
             ? t("devices.neverSeen")
             : t("devices.lastSeen", { time: formatTime(t, i18n.language, hub, device.lastSeenMs) }),
           heardBy === undefined ? undefined : t("devices.heardBy", { gateway: heardBy }),
+          wifiDetails,
         ]}
       />
     </View>

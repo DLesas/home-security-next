@@ -48,6 +48,7 @@ function documentForReact() {
   const container =
     document.documentElement.getElementsByTagName("div")[0] ?? document.createElement("div");
   const rootEvents = events(container);
+  let focused: Element | undefined;
   events(document);
   const create = (document as { createElement(tag: string): Element }).createElement.bind(document);
   const createNS = document.createElementNS.bind(document);
@@ -63,7 +64,13 @@ function documentForReact() {
         detachEvent: () => undefined,
       });
     }
-    return Object.assign(node, { style: {}, focus: () => undefined });
+    return Object.assign(node, {
+      style: {},
+      /** Records focus applied programmatically by a screen. */
+      focus: () => {
+        focused = node;
+      },
+    });
   }
   Object.assign(document, {
     createElement: (tag: string) => element(create(tag)),
@@ -94,7 +101,9 @@ function documentForReact() {
       }
     }
   }
-  return { container, window, dispatch };
+  /** Gets the accessible label of the element the screen focused. */
+  const focusedLabel = () => focused?.getAttribute("aria-label");
+  return { container, window, dispatch, focusedLabel };
 }
 
 /** Runs a test action and flushes React's effects and their promise continuations. */
@@ -115,16 +124,24 @@ export function clientScreen() {
   );
   Object.assign(globalThis, globals);
   const root = createRoot(dom.container);
+  /** Finds the text field with this accessible label. */
+  const labelledInput = (label: string) =>
+    Array.from(dom.container.getElementsByTagName("input")).find(
+      (node): node is HTMLInputElement => node.getAttribute("aria-label") === label,
+    );
   return {
     /** Reads the current HTML after React's effects have run. */
     html: () => new XMLSerializer().serializeToString(dom.container),
+    focusedLabel: dom.focusedLabel,
+    /** Reads the live value of a field. */
+    valueOf: (label: string) => labelledInput(label)?.value,
     /** Renders through React's actual client hooks. */
     render: (page: ReactElement) =>
       screenAct(() => {
         root.render(page);
       }),
     /** Presses an enabled button (or another control, by its role) by its accessible label. */
-    press: async (label: string, role = "button") => {
+    press: async (label: string, role = "button", count = 1) => {
       const button = Array.from(dom.container.getElementsByTagName("*")).find(
         (node) =>
           node.getAttribute("role") === role &&
@@ -133,15 +150,13 @@ export function clientScreen() {
       );
       if (button === undefined) return false;
       await screenAct(() => {
-        dom.dispatch("click", button);
+        for (let i = 0; i < count; i += 1) dom.dispatch("click", button);
       });
       return true;
     },
     /** Changes the value of a text input using React's delegated browser events. */
     enter: async (label: string, value: string) => {
-      const input = Array.from(dom.container.getElementsByTagName("input")).find(
-        (node) => node.getAttribute("aria-label") === label,
-      );
+      const input = labelledInput(label);
       if (input === undefined) return false;
       await screenAct(() => {
         dom.dispatch("focusin", input);
