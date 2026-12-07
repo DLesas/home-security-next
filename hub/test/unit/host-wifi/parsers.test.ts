@@ -17,8 +17,15 @@ function expectWifi(
   name: string,
   band: Wifi["band"],
   security: Wifi["security"],
+  windows: Pick<Wifi, "windowsInterface" | "windowsProfile"> = {},
 ): void {
-  expect(read).toEqual({ kind: "wifi", name: new TextEncoder().encode(name), band, security });
+  expect(read).toEqual({
+    kind: "wifi",
+    name: new TextEncoder().encode(name),
+    band,
+    security,
+    ...windows,
+  });
 }
 
 const WIN_CONNECTED = [
@@ -34,9 +41,10 @@ const WIN_CONNECTED = [
   "    Profile                : Profile Label",
 ].join("\r\n");
 const WIN_DOWN = "    Name : Wi-Fi\r\n    State : disconnected\r\n";
+const WIN_PROFILE = { windowsInterface: "Wi-Fi", windowsProfile: "Profile Label" };
 
 test("Windows reads SSID, explicit band and security from a connected interface", () => {
-  expectWifi(parseWindows(WIN_CONNECTED), "Test Café 2", "6", "personal");
+  expectWifi(parseWindows(WIN_CONNECTED), "Test Café 2", "6", "personal", WIN_PROFILE);
 });
 
 test("Windows preserves spaces and recognises enterprise security with German labels", () => {
@@ -48,7 +56,9 @@ test("Windows preserves spaces and recognises enterprise security with German la
     "    Kanal : 6",
     "    Authentifizierung : WPA2-Enterprise",
   ].join("\n");
-  expectWifi(parseWindows(german), " Test Prüflabor ", "2.4", "enterprise");
+  expectWifi(parseWindows(german), " Test Prüflabor ", "2.4", "enterprise", {
+    windowsInterface: "WLAN",
+  });
 });
 
 test("Windows uses the older 5 GHz radio/channel pair when band is absent", () => {
@@ -56,7 +66,7 @@ test("Windows uses the older 5 GHz radio/channel pair when band is absent", () =
     "    Band                   : 6 GHz",
     "    Radio type : 802.11ac",
   ).replace("Channel                : 5", "Channel                : 36");
-  expectWifi(parseWindows(older), "Test Café 2", "5", "personal");
+  expectWifi(parseWindows(older), "Test Café 2", "5", "personal", WIN_PROFILE);
 });
 
 test("Windows distinguishes a disconnected radio from an active cable", () => {

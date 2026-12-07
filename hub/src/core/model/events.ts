@@ -3,7 +3,13 @@
  * stamped with the time and carrying 32 fresh random bytes. The shell knows nothing of the
  * protocol: a frame is bytes from a link, and the core decides what it is.
  */
-import type { AppRequestV2, LinkRequest, PushOutcome, ReleaseOffer } from "@hsn/protocol/app";
+import type {
+  AppRequestV2,
+  LinkRequest,
+  PushOutcome,
+  ReleaseOffer,
+  WIFI_FROM_HUB_COMPUTER_REFUSALS,
+} from "@hsn/protocol/app";
 import type { ControlCommand } from "./control.ts";
 import type {
   BootId,
@@ -440,6 +446,16 @@ export type HostNetwork =
   | { readonly kind: "cable" }
   | { readonly kind: "none" };
 
+/** A checked host Wi-Fi read, carrying credentials only on the successful internal path. */
+export type HostWifiRead =
+  | { readonly ok: true; readonly name: Uint8Array; readonly password: Uint8Array }
+  | { readonly ok: false; readonly reason: keyof typeof WIFI_FROM_HUB_COMPUTER_REFUSALS };
+
+/** The event carries an in-memory accessor so a serialized event cannot contain credentials. */
+export type HostWifiReadResult =
+  | { readonly ok: true; readonly credentials: () => Extract<HostWifiRead, { ok: true }> }
+  | Extract<HostWifiRead, { ok: false }>;
+
 /**
  * Something the shell must report that is not a refused input (m2-design.md section 9): a closed
  * union, so each new code is a reviewed change. `audit` records each as a hub event of origin
@@ -658,6 +674,21 @@ export type HubEvent =
     }
   /** A change in the hub computer's last successfully observed network (D151). */
   | { readonly kind: "hostNetwork"; readonly network: HostNetwork }
+  /** The shell probed the helper without asking it to read a password. */
+  | { readonly kind: "hostWifiHelperReady"; readonly ready: boolean }
+  /** A confirmed request from app or control, after their permission checks. */
+  | {
+      readonly kind: "siteWifiFromHostRequested";
+      readonly request: RequestId;
+      readonly actor: string;
+      readonly name: string;
+    }
+  /** The shell's answer to one such request. */
+  | {
+      readonly kind: "siteWifiFromHostRead";
+      readonly request: RequestId;
+      readonly result: HostWifiReadResult;
+    }
   /** The hub computer's time zone, at boot and when it changes (checked every hour ‡). */
   | { readonly kind: "timeZone"; readonly zone: string }
   /** A backup, export, update or restore file the shell finished. */

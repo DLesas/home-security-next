@@ -22,6 +22,7 @@ import { makeCalendar } from "./calendar/calendar.ts";
 import { ADDRESS_CHECK_MS, homeAddresses, HUB_VERSION } from "./hub-facts.ts";
 import { readHostNetwork } from "./host-wifi/index.ts";
 import { hostNetworkPoll } from "./host-wifi/poll.ts";
+import { windowsWifiHelper } from "./host-wifi/helper.ts";
 import { defaultRelayUrl, DEPLOYMENT } from "@hsn/deployment";
 import { x25519StaticKey } from "@hsn/protocol/app";
 import { REAL_TIMERS } from "./app/channel.ts";
@@ -404,6 +405,9 @@ export async function runHub(
     exitCode.code = code;
     exitCode.resolve?.(code);
   };
+  const wifiHelper = windowsWifiHelper();
+  // Real process tests never query the host or start its helper.
+  const probeHost = process.env.NODE_ENV !== "test";
   const loop = new HubLoop(
     makeCore(MODULES),
     { cipher: new KeyStoreCipher(keys.value), rules, calendar: calendar.value, sha256 },
@@ -441,6 +445,7 @@ export async function runHub(
         finish(FATAL_EXIT_CODE);
       },
       channel: { perform: (effect) => holder.app?.perform(effect) },
+      ...(probeHost ? { readHostWifi: (name: string) => wifiHelper.read(name) } : {}),
       // The relay client's effects (m4-design section 4, B6).
       relay: { perform: (effect) => holder.relay?.perform(effect) },
       files: {
@@ -610,12 +615,31 @@ export async function runHub(
     () => performance.now(),
     () => stopping,
   );
-  // Real process tests use the existing test environment and never query the host.
-  const probeHost = process.env.NODE_ENV !== "test";
+  let nextWifiProbe = 0;
+  let announcedWifiHelper = false;
+  /** Checks the service separately from the network watch, without reading credentials. */
+  function probeWifiHelper(): void {
+    const started = performance.now();
+    if (!probeHost || process.platform !== "win32" || stopping || started < nextWifiProbe) return;
+    nextWifiProbe = started + 60_000;
+    void wifiHelper.probe().then((answer) => {
+      if (answer === undefined || stopping) return;
+      loop.enqueue({ kind: "hostWifiHelperReady", ready: answer !== "unavailable" });
+      if (!announcedWifiHelper && answer !== "unavailable") {
+        announcedWifiHelper = true;
+        const time = Math.ceil(performance.now() - started);
+        say(
+          `Windows Wi-Fi helper answered in ${time} ms${answer === "notWifi" ? ": not on Wi-Fi" : ""}`,
+        );
+      }
+    });
+  }
   if (probeHost) void pollNetwork();
+  probeWifiHelper();
   let relayAddresses = homeAddresses().join(",");
   const addressCheck = setInterval(() => {
     if (probeHost) void pollNetwork();
+    probeWifiHelper();
     holder.app?.addressesChanged((event) => {
       loop.enqueue(event);
     });

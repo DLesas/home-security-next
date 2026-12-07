@@ -7,13 +7,18 @@
  */
 import { runCli } from "../../cli/main.ts";
 import { hubUmask, parseMainArgs, runHub } from "../../src/shell/main.ts";
+import { runWifiHelper } from "../../src/shell/host-wifi/helper.ts";
+import { WIFI_HELPER_ARG } from "../../src/shell/safe/host-wifi-helper.ts";
 import { PUBLISHER_KEYS } from "../../src/shell/update/publisher-keys.ts";
 import { parseInstallerPageArgs, writeInstallerPage } from "./installer-page.ts";
 
-/** Which of the two a command line asks for. */
-export function programRole(argv: readonly string[]): "cli" | "installerPage" | "hub" {
+/** Selects the normal hub or one of the packaged program's fixed entry points. */
+export function programRole(
+  argv: readonly string[],
+): "cli" | "installerPage" | "wifiHelper" | "hub" {
   if (argv[0] === "cli") return "cli";
   if (argv[0] === "installer-page") return "installerPage";
+  if (argv.length === 1 && argv[0] === WIFI_HELPER_ARG) return "wifiHelper";
   return "hub";
 }
 
@@ -74,6 +79,7 @@ async function hub(argv: readonly string[]): Promise<number> {
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const role = programRole(argv);
+  if (role === "wifiHelper") process.exit(await runWifiHelper());
   process.exit(
     role === "cli"
       ? await cli(argv.slice(1))

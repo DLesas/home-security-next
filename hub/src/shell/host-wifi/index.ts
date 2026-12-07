@@ -1,4 +1,5 @@
 /** Reads the current connection using the operating system's tools. */
+import { err, ok } from "neverthrow";
 import type { HostNetwork } from "../../core/model/events.ts";
 import { runHostTool, type HostTool } from "../safe/host-wifi.ts";
 import {
@@ -12,6 +13,7 @@ import {
   parseLinux,
   parseMac,
   parseWindows,
+  parseWindowsPassword,
   type NetworkRead,
 } from "./parsers.ts";
 
@@ -34,6 +36,37 @@ export function netshPath(): string | undefined {
   return windowsSystemTool("netsh.exe").unwrapOr(undefined);
 }
 
+type WindowsPasswordFailure = "noSavedPassword" | "readFailed";
+
+/** Retrieves the clear key from one saved WLAN profile, with no tool output in errors. */
+export async function windowsPassword(
+  profile: string,
+  adapter: string | undefined,
+  run: HostTool = runHostTool,
+  netsh = netshPath,
+  timeoutMs?: number,
+) {
+  const exe = netsh();
+  if (exe === undefined) return err<string, WindowsPasswordFailure>("readFailed");
+  const result = await run(
+    [
+      exe,
+      "wlan",
+      "show",
+      "profile",
+      `name=${profile}`,
+      ...(adapter === undefined ? [] : [`interface=${adapter}`]),
+      "key=clear",
+    ],
+    timeoutMs,
+  );
+  if (result.isErr()) return err<string, WindowsPasswordFailure>("readFailed");
+  const password = parseWindowsPassword(result.value);
+  return password === undefined
+    ? err<string, WindowsPasswordFailure>("noSavedPassword")
+    : ok<string, WindowsPasswordFailure>(password);
+}
+
 const SYSTEM: HostNetworkTools = {
   run: runHostTool,
   windowsNetsh: netshPath,
@@ -44,9 +77,10 @@ const SYSTEM: HostNetworkTools = {
 export async function readHostNetwork(
   platform = process.platform,
   tools = SYSTEM,
+  timeoutMs = READ_TIMEOUT_MS,
 ): Promise<NetworkRead> {
   /** Applies the same time limit to every network-status command. */
-  const run = (argv: string[]) => tools.run(argv, READ_TIMEOUT_MS);
+  const run = (argv: string[]) => tools.run(argv, timeoutMs);
   const failed: NetworkRead = { kind: "unknown", why: "the computer's network could not be read" };
   switch (platform) {
     case "win32": {

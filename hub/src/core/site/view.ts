@@ -23,6 +23,7 @@ export { HUB_NETWORK_CHANGED, hostNetworkShown } from "./host-wifi.ts";
 
 export {
   reportedWifi,
+  siteWifiStatus,
   siteWifiVersion,
   WIFI_NOT_JOINED,
   wifiDetails,

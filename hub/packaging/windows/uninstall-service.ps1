@@ -11,6 +11,7 @@ $Package = Join-Path $env:ProgramFiles "HSN Hub"
 # A hub that will not stop keeps its data: nothing is removed under a running hub.
 $stopped = $true
 try { Stop-HubService } catch { $stopped = $false; Write-Warning "the hub did not stop: $_" }
+Remove-HubWifiService (Join-Path $Package "bin")
 & (Join-Path $Package "bin\HSNHub.exe") uninstall | Out-Null
 foreach ($name in @("HSN Hub devices", "HSN Hub apps", "HSN Hub mDNS")) {
   & netsh.exe advfirewall firewall delete rule name="$name" | Out-Null

@@ -1,8 +1,14 @@
 /** Pure parsers for the host tools. A failed read carries only a fixed diagnostic. */
 import type { HostNetwork } from "../../core/model/events.ts";
 
-export type Wifi = Extract<HostNetwork, { kind: "wifi" }>;
-export type NetworkRead = HostNetwork | { readonly kind: "unknown"; readonly why: string };
+export type Wifi = Extract<HostNetwork, { kind: "wifi" }> & {
+  readonly windowsProfile?: string;
+  readonly windowsInterface?: string;
+};
+export type NetworkRead =
+  | Wifi
+  | Exclude<HostNetwork, { kind: "wifi" }>
+  | { readonly kind: "unknown"; readonly why: string };
 
 /** Classifies security names used by the three tools and their WPA variants. */
 function security(value: string): Wifi["security"] {
@@ -63,7 +69,16 @@ export function parseWindows(output: string, wired = false): NetworkRead {
         "authentification",
         "autenticación",
       ]);
-      return wifi(name, windowsBand(fields), security(auth?.trim().toLowerCase() ?? ""));
+      const network = wifi(name, windowsBand(fields), security(auth?.trim().toLowerCase() ?? ""));
+      const profile = field(fields, ["profile", "profil", "perfil"]);
+      const adapter = field(fields, ["name", "nom", "nombre"]);
+      return network.kind === "wifi"
+        ? {
+            ...network,
+            ...(profile ? { windowsProfile: profile } : {}),
+            ...(adapter ? { windowsInterface: adapter } : {}),
+          }
+        : network;
     }
     const state = field(fields, ["state", "status", "état", "estado"]);
     if (state !== undefined) states.push(state.trim().toLowerCase());

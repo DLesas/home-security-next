@@ -48,6 +48,44 @@ if ($LASTEXITCODE -ne 0) {
 & sc.exe config $Service obj= $Account start= auto | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "sc.exe config failed" }
 
+# The demand helper reads only the current network. Its program and config live under Program
+# Files. Its separate ProgramData runtime directory lets the hub connect to its socket.
+Remove-HubWifiService $Bin
+$helperFolder = Get-HubWifiFolder
+$hubSid = [regex]::Match((Get-HubFolderSddl), 'S-1-5-80-[0-9-]+').Value
+if (-not $hubSid) { throw "the hub service's SID is missing" }
+# The hub may traverse this folder and connect to an inherited socket (which requires write on
+# the socket). It cannot create, delete or replace anything in the folder. Admins and SYSTEM own it.
+[HsnTree]::CreatePrivateDirectory($helperFolder, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;$hubSid)(A;OIIO;FRFW;;;$hubSid)")
+$helper = Join-Path $Bin "HSNHubWifi.exe"
+Copy-Item (Join-Path $Bin "HSNHub.exe") $helper
+[xml]$helperConfig = @"
+<service>
+  <id>HSNHubWifi</id>
+  <name>HSN Hub Wi-Fi helper</name>
+  <description>Reads the saved details of the connected Wi-Fi when the hub requests them.</description>
+  <executable />
+  <arguments>--host-wifi-helper</arguments>
+  <startmode>Manual</startmode>
+  <logpath />
+</service>
+"@
+$helperConfig.SelectSingleNode('/service/executable').InnerText = Join-Path $Package "packaged\$Version\bin\hsn-hub.exe"
+$helperConfig.SelectSingleNode('/service/logpath').InnerText = $helperFolder
+$helperConfig.Save((Join-Path $Bin "HSNHubWifi.xml"))
+try {
+  & $helper install | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "WinSW could not install the Wi-Fi helper service" }
+  & sc.exe config HSNHubWifi obj= LocalSystem start= demand | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "sc.exe config of the Wi-Fi helper failed" }
+  # SERVICE_QUERY_STATUS (LC) and SERVICE_START (RP) only, apart from administrators and SYSTEM.
+  & sc.exe sdset HSNHubWifi "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;$hubSid)" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "sc.exe sdset of the Wi-Fi helper failed" }
+} catch {
+  Remove-HubWifiService $Bin
+  throw
+}
+
 # 3. The package's tree: Administrators' and SYSTEM's; the service account reads and runs it.
 & icacls.exe $Package /grant "${Account}:(OI)(CI)RX" /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls on $Package failed" }

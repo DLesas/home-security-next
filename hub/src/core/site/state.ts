@@ -38,6 +38,7 @@ export interface SiteSlice {
   /** Devices that have confirmed the current version in this run. */
   readonly wifiConfirmed: ReadonlySet<DeviceId>;
   readonly hostWifi: HostWifiWatch;
+  readonly canReadHostWifi: boolean;
   readonly sensors: ReadonlyMap<DeviceId, SensorPart>;
   /** Sirens by id, true once followed in the current move. */
   readonly sirens: ReadonlyMap<DeviceId, boolean>;
@@ -87,6 +88,7 @@ export const EMPTY_SITE_SLICE: SiteSlice = {
   wifiReports: new Map(),
   wifiConfirmed: new Set(),
   hostWifi: EMPTY_HOST_WIFI,
+  canReadHostWifi: false,
   sensors: new Map(),
   sirens: new Map(),
   leftBehind: new Set(),
