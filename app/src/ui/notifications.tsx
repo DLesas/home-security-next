@@ -157,14 +157,13 @@ function NotificationItem({
     n.critical ? t("notifications.critical") : undefined,
     n.read ? t("notifications.read") : t("notifications.unread"),
   ];
-  const link = notificationLink(t, { devices }, n, [...facts, words].filter(Boolean).join(". "));
   /** Uses the same read operation as the separate button before following an unread link. */
   function markThisRead() {
     onRead(n.seq);
   }
   return (
     <LinkRow
-      {...link}
+      href={notificationTarget(n)}
       testID={`notification-${String(n.seq)}`}
       name={words}
       detail={<Facts items={facts} />}

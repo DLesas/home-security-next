@@ -157,6 +157,12 @@ export function clientScreen() {
         (node) => node.getAttribute("role") === role && node.getAttribute("aria-label") === label,
         count,
       ),
+    /** Presses an enabled link that takes no separate label, by the page it opens. */
+    pressLink: (href: string) =>
+      pressMatching(
+        (node) => node.getAttribute("role") === "link" && node.getAttribute("href") === href,
+        1,
+      ),
     /** Presses an enabled control by its React Native test ID. */
     pressByTestId: (testId: string, count = 1) =>
       pressMatching((node) => node.getAttribute("data-testid") === testId, count),

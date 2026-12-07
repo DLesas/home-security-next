@@ -63,9 +63,15 @@ test.each([false, true])("pressing a notification opens its page (band: %j)", as
       world.wrap(createElement(band ? CriticalNotices : NotificationsScreen), client),
     );
     await screenAct(() => Bun.sleep(5));
-    const label = /aria-label="([^"]* — Open This home)"/u.exec(screen.html())?.[1] ?? "";
-    expect(label).toContain("The hub");
-    expect(await screen.press(label, "link")).toBe(true);
+    if (band) {
+      const label = /aria-label="([^"]* — Open This home)"/u.exec(screen.html())?.[1] ?? "";
+      expect(label).toContain("The hub");
+      expect(await screen.press(label, "link")).toBe(true);
+    } else {
+      // A row shows several lines, so its link is named by them and takes no separate label.
+      expect(screen.html()).not.toContain("— Open");
+      expect(await screen.pressLink("/site")).toBe(true);
+    }
     expect(testRouter.push).toHaveBeenCalledTimes(1);
     expect(testRouter.push).toHaveBeenLastCalledWith("/site");
     expect(reads).toEqual(band ? [] : [{ seqs: [notification.seq] }]);

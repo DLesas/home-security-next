@@ -312,7 +312,9 @@ export function ListRow({
 
 /**
  * A row that opens a page: the whole row is the link. Its name at the left with a line beneath, its
- * state in words at the right. Any separate controls sit below the link.
+ * state in words at the right. Any separate controls sit below the link. The link is named by the
+ * words it shows and takes no separate label: one that differs from several lines of visible text
+ * fails axe's `label-content-name-mismatch`.
  */
 export function LinkRow({
   href,
@@ -320,7 +322,6 @@ export function LinkRow({
   detail,
   state,
   testID,
-  accessibilityLabel,
   onPress,
   children,
 }: {
@@ -329,7 +330,6 @@ export function LinkRow({
   readonly detail?: string | ReactElement;
   readonly state?: string;
   readonly testID?: string;
-  readonly accessibilityLabel?: string;
   readonly onPress?: () => void;
   readonly children?: ReactNode;
 }) {
@@ -338,7 +338,6 @@ export function LinkRow({
       <Link href={href} asChild {...(onPress === undefined ? {} : { onPress })}>
         <Pressable
           role="link"
-          accessibilityLabel={accessibilityLabel}
           className={`min-h-row flex-row flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-4 ${RING_PALE}`}
         >
           <View className="gap-1">
