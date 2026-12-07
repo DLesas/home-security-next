@@ -69,6 +69,9 @@ const INPUTS: Readonly<Record<HubEvent["kind"], HubEvent | string>> = {
   },
   linkFailed: { kind: "linkFailed", token: RESTORE_TOKEN, reason: "badPsk", address: "10.0.0.9" },
   hostNetwork: { kind: "hostNetwork", network: { kind: "none" } },
+  hostWifiHelperReady: { kind: "hostWifiHelperReady", ready: true },
+  siteWifiFromHostRequested: "marks an authorized app change pending while the helper runs",
+  siteWifiFromHostRead: "settles the app request with the helper result",
   hubFacts: { kind: "hubFacts", ...FACTS },
   timeZone: { kind: "timeZone", zone: "Europe/London" },
   fileReady: {

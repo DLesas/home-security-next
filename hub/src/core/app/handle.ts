@@ -33,6 +33,7 @@ import {
   type NotificationObject,
   SESSION_LIMITS,
   UNRECORDED_BODY_FIELDS,
+  WIFI_FROM_HUB_COMPUTER_REFUSALS,
 } from "@hsn/protocol/app";
 import { msBetween } from "../model/time.ts";
 import { recordStamp } from "../clock/view.ts";
@@ -64,6 +65,7 @@ import {
 } from "../people/view.ts";
 import { asVersion2 } from "../notify/view.ts";
 import { deviceById, hubEventRecord } from "../registry/view.ts";
+import { siteWifiStatus } from "../site/view.ts";
 import { sessionGrantedIn, sessionRetried } from "../firmware/view.ts";
 import { countdownChanges, siteChanges } from "./changes.ts";
 import { refusal, refusalV2 } from "./checks.ts";
@@ -79,7 +81,7 @@ import {
   visibleSet,
 } from "./events.ts";
 import { m1aOutcome, m1aRequest } from "./m1a.ts";
-import { deviceList, deviceObject, deviceSettings } from "./objects.ts";
+import { deviceList, deviceObject, deviceSettings, siteObject } from "./objects.ts";
 import { presenceSet, presenceWithout } from "./presence.ts";
 import { deviceUpdateEvents, offeredEvents, relayChanges } from "./v2-live.ts";
 import { deviceToV2, factsForApps, hubInfoFor, protoOf, snapshotFor } from "./versions.ts";
@@ -121,6 +123,7 @@ const REDACTED = "***";
  * push key).
  */
 function recordedArgs(op: AppOpV2): string {
+  if (op.op === "site.wifiFromHubComputer") return JSON.stringify({ name: REDACTED });
   const table: Readonly<Record<string, readonly string[] | undefined>> = UNRECORDED_BODY_FIELDS;
   const hidden = table[op.op];
   if (hidden === undefined) return JSON.stringify(op.body);
@@ -427,6 +430,25 @@ function onVersion2(
       },
     );
   }
+  if (op.op === "site.wifiStatus") {
+    answer({ ok: true, body: siteWifiStatus(ctx.view) });
+    return ok(undefined);
+  }
+  if (op.op === "site.wifiFromHubComputer") {
+    if (!ctx.view.site.canReadHostWifi) {
+      answer({ ok: false, error: WIFI_FROM_HUB_COMPUTER_REFUSALS.helperUnavailable });
+      return ok(undefined);
+    }
+    const request = requestId(APP_REQUEST_BASE + sending.slice.nextRequest);
+    keepM1aRequest(sending, request, keyOf(answerTo));
+    sending.out.push({
+      kind: "siteWifiFromHostRequested",
+      request,
+      actor: actorName(actor),
+      name: op.body.name,
+    });
+    return ok(undefined);
+  }
   const owner = OP_OWNERS[op.op];
   if (owner === "upkeep" || owner === "setup" || m3m4OwnerOf(op.op) !== undefined) {
     const to = m3m4OwnerOf(op.op) ?? (owner === "setup" ? "setup" : "upkeep");
@@ -499,11 +521,15 @@ function onVersion1(
     answer(routed.outcome);
     return ok(undefined);
   }
-  const m1a = new Map(sending.slice.m1a);
-  m1a.set(number, key);
-  sending.slice = { ...sending.slice, m1a, nextRequest: sending.slice.nextRequest + 1 };
+  keepM1aRequest(sending, number, key);
   sending.out.push(routed.message);
   return ok(undefined);
+}
+
+/** Keeps the app reply address for an M1a request until its answer reaches the core. */
+function keepM1aRequest(sending: Sending, request: RequestId, key: string): void {
+  const m1a = new Map(sending.slice.m1a).set(request, key);
+  sending.slice = { ...sending.slice, m1a, nextRequest: sending.slice.nextRequest + 1 };
 }
 
 /** The reply to a request of an app, its `commands` record, and any retries waiting for it. */
@@ -579,7 +605,16 @@ function onM1aAnswer(
   m1a.delete(request);
   sending.slice = { ...sending.slice, m1a };
   const pending = sending.slice.pending.get(key);
-  // Only a version 1 operation is ever given to an M1a module.
+  if (pending?.op.op === "site.wifiFromHubComputer") {
+    const outcome = reply.ok
+      ? ({ ok: true, body: siteObject(ctx.view) } as const)
+      : ({
+          ok: false,
+          error: reply.error.app ?? WIFI_FROM_HUB_COMPUTER_REFUSALS.readFailed,
+        } as const);
+    sending.out.push({ kind: "opAnswer", answerTo: pending.answerTo, outcome });
+    return ok(undefined);
+  }
   const op = pending === undefined ? undefined : asVersion1(pending.op);
   if (pending === undefined || op === undefined) return ok(undefined);
   return m1aOutcome(ctx, op, reply, pending.record).map((outcome) => {

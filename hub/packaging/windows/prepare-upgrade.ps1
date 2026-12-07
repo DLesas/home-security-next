@@ -22,6 +22,13 @@ for ($i = 0; $i -lt 30; $i++) {
   Start-Sleep -Seconds 1
 }
 $package = Join-Path $env:ProgramFiles "HSN Hub"
+$bin = Join-Path $package "bin"
+$tree = Join-Path $bin "tree.ps1"
+if (Test-Path -LiteralPath $tree) {
+  . $tree
+  # Versions before the helper did not define its removal function.
+  if (Get-Command Remove-HubWifiService -ErrorAction SilentlyContinue) { Remove-HubWifiService $bin }
+}
 $packaged = Join-Path $package "packaged"
 $kept = Join-Path $package "kept"
 if (Test-Path -LiteralPath $packaged) {

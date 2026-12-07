@@ -19,6 +19,7 @@ const IDENTITY = `f10202a1b2c3d4e5f601020300${"00".repeat(8)}00`;
 
 /** One body for each change only version 2 names (the table fails to compile without a row). */
 const CHANGES: { readonly [N in AppOpV2["op"]]?: Extract<AppOpV2, { readonly op: N }>["body"] } = {
+  "site.wifiFromHubComputer": { name: "Example-Net" },
   "backup.keyHeld": { epoch: 99 },
   "pair.prepare": { identity: IDENTITY, name: "porch" },
   "pair.finish": { device: 77, result: "f10400" },

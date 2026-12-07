@@ -82,6 +82,8 @@ export const OP_OWNERS: Readonly<Record<AppOpNameV2, ModuleName | "shell">> = {
   "update.cancel": "upkeep",
 
   // Channel version 2 (docs/m3-m4-plan.md, the joint step 0).
+  "site.wifiStatus": "site",
+  "site.wifiFromHubComputer": "site",
   // The phone design (m3-design section 10): H1 builds `pair.*` in setup and `presence.set` and
   // `hub.info`'s fields in app; A8 the backup key's fix in upkeep.
   "pair.prepare": "setup",

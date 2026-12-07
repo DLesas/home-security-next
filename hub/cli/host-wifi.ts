@@ -5,10 +5,10 @@ import {
   netshPath,
   readHostNetwork,
   type ReadHostNetwork,
-  parseWindowsPassword,
   type Wifi,
   runHostTool,
   type HostTool,
+  windowsPassword,
 } from "../src/shell/host-wifi/index.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { printable } from "./format.ts";
@@ -83,11 +83,9 @@ export async function savedWifiPassword(
   const unavailable = err("passwordUnavailable" as const);
   switch (platform) {
     case "win32": {
-      const exe = netsh();
-      if (exe === undefined) return unavailable;
-      const result = await run([exe, "wlan", "show", "profile", `name=${name}`, "key=clear"]);
-      const password = result.isOk() ? parseWindowsPassword(result.value) : undefined;
-      return password === undefined ? unavailable : ok(password);
+      return (await windowsPassword(name, undefined, run, netsh)).mapErr(
+        () => "passwordUnavailable" as const,
+      );
     }
     case "darwin":
     case "linux": {

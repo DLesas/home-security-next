@@ -27,7 +27,7 @@ import {
   type Seq,
   tokenId,
 } from "../model/ids.ts";
-import type { DomainMessage, SensorSelection } from "../model/messages.ts";
+import type { Internal, SensorSelection } from "../model/messages.ts";
 import type { DeviceRow } from "../model/rows.ts";
 import type { HubState } from "../model/state.ts";
 import type { Now } from "../model/time.ts";
@@ -51,7 +51,7 @@ import type { ControlErrorCode } from "./view.ts";
 /** What becomes of one command. */
 export type Routed =
   | { readonly kind: "answer"; readonly reply: ControlReply }
-  | { readonly kind: "forward"; readonly message: DomainMessage }
+  | { readonly kind: "forward"; readonly message: Internal }
   | { readonly kind: "shell" };
 
 type Command<K extends ControlCommand["kind"]> = Extract<ControlCommand, { readonly kind: K }>;
@@ -141,7 +141,7 @@ function usbList(view: HubState): Routed {
   });
 }
 
-function requested(message: DomainMessage): Routed {
+function requested(message: Internal): Routed {
   return { kind: "forward", message };
 }
 
@@ -374,6 +374,8 @@ export function route(
     // M2 (m2-design.md section 6): to the operation's owner, with the hub computer as actor.
     case "op": {
       const op = command.operation;
+      if (op.op === "site.wifiFromHubComputer")
+        return requested({ kind: "siteWifiFromHostRequested", request, actor, name: op.body.name });
       const asked = {
         actor: { kind: "computer", name: actor },
         answerTo: { kind: "control", request, conn },
@@ -414,7 +416,8 @@ export function route(
 
 /** A command's arguments as its record keeps them, with both Wi-Fi fields redacted (D151). */
 export function recordedArgs(command: ControlCommand): string {
-  return command.kind === "siteWifi"
+  return command.kind === "siteWifi" ||
+    (command.kind === "op" && command.operation.op === "site.wifiFromHubComputer")
     ? SITE_WIFI_AUDIT_ARGS
     : JSON.stringify(without(command, "kind"));
 }

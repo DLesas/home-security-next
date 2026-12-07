@@ -75,6 +75,17 @@ export const RELAY_SET_REFUSALS = {
   notLocal: { code: "invalid", detail: { field: "url", reason: "notLocal" } },
 } as const satisfies Refusals;
 
+/** `site.wifiFromHubComputer` (D151), without host diagnostics or credentials. */
+export const WIFI_FROM_HUB_COMPUTER_REFUSALS = {
+  networkChanged: { code: "invalid", detail: { field: "name", reason: "networkChanged" } },
+  helperUnavailable: {
+    code: "invalid",
+    detail: { field: "name", reason: "wifiHelperUnavailable" },
+  },
+  noSavedPassword: { code: "invalid", detail: { field: "name", reason: "noSavedPassword" } },
+  readFailed: { code: "invalid", detail: { field: "name", reason: "wifiReadFailed" } },
+} as const satisfies Refusals;
+
 /**
  * The phone-only operations (`push.*`, `presence.set`, `backup.keyHeld`) from a client that is
  * not a phone, as `backup.key` refuses one in version 1.

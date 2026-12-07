@@ -9,7 +9,7 @@ import { ownSid } from "../shell-control/windows-folders.ts";
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { err as errResult, ok as okResult, type Result } from "neverthrow";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { FILE_CHUNKS } from "@hsn/protocol/app";
+import { FILE_CHUNKS, WIFI_FROM_HUB_COMPUTER_REFUSALS, type AppErrorV2 } from "@hsn/protocol/app";
 import { CONTROL_LINE_BYTES, controlCommand } from "../../../src/control-protocol/index.ts";
 import { chunksOf } from "../../../cli/files.ts";
 import { qrLines } from "../../../cli/qr.ts";
@@ -712,6 +712,12 @@ function hostWifiIo(platform: NodeJS.Platform = "darwin") {
   const value: CliIo = {
     ...captured.value,
     platform,
+    ...(platform === "win32"
+      ? {
+          hubAccount: "fixture-service",
+          checkPeer: () => okResult({ pid: 1, sid: "fixture-service" }),
+        }
+      : {}),
     readHostNetwork: () => Promise.resolve(HOST_WIFI),
     ask: (question) => {
       calls.push(question);
@@ -943,6 +949,39 @@ test("cancelling Windows UAC sends nothing and reads no password", async () => {
   expect(commands).toEqual([]);
   expect(received).toEqual([]);
   expect(err).toEqual(["Windows administrator approval was cancelled or unavailable."]);
+});
+
+test("an elevated Windows command can set Wi-Fi through the hub helper without a local read", async () => {
+  const { value, commands, out } = hostWifiIo("win32");
+  answer = () => ok({ kind: "siteWifi" });
+  expect(await runCli([...HOST_WIFI_ARGS, "--yes"], value)).toBe(ExitCode.Ok);
+  expect(commands).toEqual([]);
+  expect(received).toEqual([
+    { kind: "op", operation: { op: "site.wifiFromHubComputer", body: { name: HOST_WIFI_NAME } } },
+  ]);
+  expect(out.at(-1)).toBe("the site's Wi-Fi details are set");
+});
+
+test("a missing Windows helper falls back to the old path and a changed network does not", async () => {
+  const { value, commands } = hostWifiIo("win32");
+  let refusal: AppErrorV2 = WIFI_FROM_HUB_COMPUTER_REFUSALS.networkChanged;
+  answer = (command) =>
+    command.kind === "op"
+      ? { ok: false, error: { code: "opRefused", message: "fixture refusal", app: refusal } }
+      : ok({ kind: "siteWifi" });
+  expect(await runCli([...HOST_WIFI_ARGS, "--yes"], value)).toBe(ExitCode.Refused);
+  expect(commands).toEqual([]);
+  refusal = WIFI_FROM_HUB_COMPUTER_REFUSALS.helperUnavailable;
+  // The fixture's netsh resolution is only installed on Windows. Use an open network to
+  // exercise the fallback on every host without even attempting to read a password.
+  expect(
+    await runCli([...HOST_WIFI_ARGS, "--yes"], {
+      ...value,
+      readHostNetwork: () => Promise.resolve({ ...HOST_WIFI, security: "open" }),
+    }),
+  ).toBe(ExitCode.Ok);
+  expect(commands).toEqual([]);
+  expect(received.at(-1)).toEqual({ kind: "siteWifi", name: HOST_WIFI_NAME, password: "" });
 });
 
 test("the elevation continuation refuses a network that changed during approval", async () => {

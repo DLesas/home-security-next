@@ -868,7 +868,7 @@ jobs:
           $where = @{ "hsn-hub.exe" = "$package\packaged\$env:VERSION\bin\hsn-hub.exe"; "hsn-launcher.exe" = "$package\bin\hsn-launcher.exe" }
           foreach ($exe in @("hsn-hub.exe", "hsn-launcher.exe")) {
             Test-Check "$exe runs as NT SERVICE\HSNHub, from $($where[$exe])" {
-              $proc = Get-CimInstance Win32_Process -Filter "Name = '$exe'" | Select-Object -First 1
+              $proc = Get-CimInstance Win32_Process -Filter "Name = '$exe'" | Where-Object { $_.CommandLine -notmatch '--host-wifi-helper' } | Select-Object -First 1
               if ($null -eq $proc) { return "not running" }
               $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwner
               if ("$($owner.Domain)\$($owner.User)" -ne "NT SERVICE\HSNHub") { return "runs as $($owner.Domain)\$($owner.User)" }
@@ -877,6 +877,7 @@ jobs:
             }
           }
           Test-Check "The control socket appears within 120 s" { if (Wait-Until 120 { Test-Path (Join-Path $data "control.sock") }) { $true } else { "no control.sock" } }
+          Test-HubWifiHelper $data
           Test-Check "Nothing of the old layout (HSN Hub Launcher, versions, current)" { $old = @((Join-Path $env:ProgramFiles "HSN Hub Launcher"), "$package\versions", "$package\current") | Where-Object { Test-Path $_ }; if ($old.Count -eq 0) { $true } else { "present: $($old -join ', ')" } }
           Test-Check "The event log has the source HSN Hub (the launcher's failures)" { if ([System.Diagnostics.EventLog]::SourceExists("HSN Hub")) { $true } else { "no source" } }
           foreach ($rule in @(@{ Name = "HSN Hub devices"; Port = "8443"; Protocol = "TCP" }, @{ Name = "HSN Hub apps"; Port = "8444"; Protocol = "TCP" }, @{ Name = "HSN Hub mDNS"; Port = "5353"; Protocol = "UDP" })) {
@@ -1111,7 +1112,7 @@ jobs:
           $launcherState = Join-Path $env:ProgramData 'HSN Hub Program\state\launcher.json'
           function Test-UpgradedHub {
             $services = @(Get-Service -Name HSNHub -ErrorAction SilentlyContinue)
-            $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'hsn-hub.exe'")
+            $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'hsn-hub.exe'" | Where-Object { $_.CommandLine -notmatch '--host-wifi-helper' })
             if ($services.Count -ne 1 -or $services[0].Status -ne 'Running' -or $processes.Count -ne 1 -or $processes[0].ExecutablePath -ne $expectedExe) { return $false }
             # A process may answer during its trial and still roll back when the trial expires.
             $state = Get-Content -LiteralPath $launcherState -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
@@ -1295,7 +1296,8 @@ jobs:
           & sc.exe query HSNHub *> $null
           $code = $LASTEXITCODE
           Test-Check "The service is gone (sc.exe query: 1060)" { if ($code -eq 1060) { $true } else { "sc.exe query answered $code" } }
-          Test-Check "No hub, launcher or WinSW runs" { $left = @(Get-Process hsn-hub, hsn-launcher, HSNHub -ErrorAction SilentlyContinue); if ($left.Count -eq 0) { $true } else { "running: $($left.Name -join ', ')" } }
+          Test-HubWifiHelperRemoved
+          Test-Check "No hub, launcher or WinSW runs" { $left = @(Get-Process hsn-hub, hsn-launcher, HSNHub, HSNHubWifi -ErrorAction SilentlyContinue); if ($left.Count -eq 0) { $true } else { "running: $($left.Name -join ', ')" } }
           Test-Check "The package's tree (Program Files\HSN Hub) is gone" { if (-not (Test-Path (Join-Path $env:ProgramFiles "HSN Hub"))) { $true } else { "left: $((Get-ChildItem (Join-Path $env:ProgramFiles 'HSN Hub') -Force).Name -join ', ')" } }
           Test-Check "The installed marker is gone" { if (-not (Test-Path "HKLM:\Software\HSN Hub")) { $true } else { "HKLM\Software\HSN Hub is still there" } }
           $bin = Join-Path $env:ProgramFiles "HSN Hub\bin"
@@ -1339,6 +1341,7 @@ jobs:
           Test-Check "The service runs again within 60 s" { if (Wait-Until 60 { (Get-Service HSNHub -ErrorAction SilentlyContinue).Status -eq "Running" }) { $true } else { "not running" } }
           $removed = Invoke-RemovalMsi "msi-remove-data" @("/x", "`"$env:MSI`"", "/qn", "REMOVEDATA=1")
           Test-Check "msiexec /x $(Split-Path -Leaf $env:MSI) /qn REMOVEDATA=1" { if ($removed -eq 0) { $true } else { "exit $removed" } }
+          Test-HubWifiHelperRemoved
           Test-Check "The data folder is gone" { if (-not (Test-Path (Join-Path $env:ProgramData "HSN Hub"))) { $true } else { "still there" } }
           Test-Check "The hub's program tree is gone" { if (-not (Test-Path (Join-Path $env:ProgramData "HSN Hub Program"))) { $true } else { "still there" } }
           Test-Check "The package's tree is gone" { if (-not (Test-Path (Join-Path $env:ProgramFiles "HSN Hub"))) { $true } else { "still there" } }

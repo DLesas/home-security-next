@@ -236,6 +236,8 @@ describe("version 2's operations and their owners", () => {
   test("each design's operations go to the module the designs name", () => {
     const owners = Object.fromEntries(NEW_OPS_V2.map((op) => [op, OP_OWNERS[op]]));
     expect(owners).toEqual({
+      "site.wifiStatus": "site",
+      "site.wifiFromHubComputer": "site",
       "backup.keyHeld": "upkeep",
       "pair.prepare": "setup",
       "pair.finish": "setup",
@@ -274,13 +276,13 @@ describe("version 2's operations and their owners", () => {
       expect(CONTROL_OPS as readonly string[]).not.toContain(op);
       expect(APP_OPS_V2[op].who).not.toContain("the phone itself");
     }
-    expect(CONTROL_OPS_V2).toHaveLength(16);
+    expect(CONTROL_OPS_V2).toHaveLength(17);
     for (const op of CONTROL_OPS) expect(APP_OPS[op]).toBe(APP_OPS[op]);
   });
 });
 
 describe("the model's additions", () => {
-  test("seven new effects", () => {
+  test("version 2 adds relay, firmware and host Wi-Fi effects", () => {
     expect(EFFECT_KINDS.slice(14)).toEqual([
       "relayConnect",
       "relayRoster",
@@ -289,6 +291,7 @@ describe("the model's additions", () => {
       "transferGrant",
       "transferRevoke",
       "bluetoothSession",
+      "hostWifiRead",
     ]);
   });
 

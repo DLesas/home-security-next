@@ -36,6 +36,7 @@ import {
   type HostWifiIo,
   type SiteWifiCommand,
 } from "./host-wifi.ts";
+import type { Wifi } from "../src/shell/host-wifi/index.ts";
 import { dataFolder, socketPath } from "./paths.ts";
 
 /** What `hsn` reads and writes, so tests can run it in the process. */
@@ -405,10 +406,56 @@ async function runElevatedWifi(
     );
     return elevated.value;
   }
+  return showHostWifiSuccess(globals, io);
+}
+
+/** Prints the same success for the helper and the legacy local read. */
+function showHostWifiSuccess(globals: Globals, io: CliIo): number {
   const result = { kind: "siteWifi" } as const;
   if (globals.json) io.out(JSON.stringify({ id: 1, reply: { ok: true, result } }));
   else for (const line of formatResult(result)) io.out(line);
   return ExitCode.Ok;
+}
+
+/** Tries the installed helper through the already authorized local control socket. */
+async function useHostWifiHelper(
+  network: Wifi,
+  globals: Globals,
+  io: CliIo,
+): Promise<number | undefined> {
+  const path = socketOf(globals, io);
+  if (path === undefined) return undefined;
+  const peer = refusedPeer(path, io);
+  if (peer !== undefined) return peer;
+  const name = new TextDecoder("utf-8", { ignoreBOM: true }).decode(network.name);
+  const result = await exchange(
+    path,
+    {
+      id: 1,
+      actor: actorOf(io.env),
+      command: { kind: "op", op: "site.wifiFromHubComputer", body: { name } },
+    },
+    globals.timeoutS === undefined ? DEFAULT_TIMEOUT_MS : globals.timeoutS * 1000,
+  );
+  if (result.isErr()) return clientFailure(result.error, io);
+  const { reply } = result.value.reply;
+  if (reply.ok) return showHostWifiSuccess(globals, io);
+  const { error } = reply;
+  const reason = error.app?.code === "invalid" ? error.app.detail.reason : undefined;
+  if (
+    reason === "wifiHelperUnavailable" ||
+    error.code === "badRequest" ||
+    error.code === "notBuilt"
+  )
+    return undefined;
+  io.err(
+    reason === "networkChanged"
+      ? "The Wi-Fi network changed after it was confirmed."
+      : reason === "noSavedPassword"
+        ? "Windows has no saved password for this Wi-Fi network."
+        : "Windows could not read this Wi-Fi network's saved password.",
+  );
+  return ExitCode.Refused;
 }
 
 /** Runs `hsn` with these words; resolves to the exit code. */
@@ -441,6 +488,10 @@ export async function runCli(
       if (network.isErr()) return network.error;
       if (io.elevateWifi !== undefined)
         return runElevatedWifi(io.elevateWifi, globals, hostWifiFingerprint(network.value), io);
+      if ((io.platform ?? process.platform) === "win32") {
+        const helped = await useHostWifiHelper(network.value, globals, io);
+        if (helped !== undefined) return helped;
+      }
       const prepared = await hostWifiCommand(network.value, io);
       if (prepared.isErr()) return prepared.error;
       command = prepared.value;

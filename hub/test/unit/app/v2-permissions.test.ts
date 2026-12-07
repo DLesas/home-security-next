@@ -32,6 +32,8 @@ const IDENTITY = `f10202a1b2c3d4e5f601020300${"00".repeat(8)}00`;
 
 /** A body for every operation version 2 adds or changes. */
 const BODIES: Readonly<Record<string, unknown>> = {
+  "site.wifiStatus": {},
+  "site.wifiFromHubComputer": { name: "Example-Net" },
   "backup.keyHeld": { epoch: 99 },
   "pair.prepare": { identity: IDENTITY, name: "porch" },
   "pair.finish": { device: 77, result: "f10400" },

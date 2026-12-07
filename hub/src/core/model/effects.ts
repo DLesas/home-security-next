@@ -114,6 +114,8 @@ export type Effect =
    * and the size guard, as `hsn status` does, on that connection's queue with the request's `id`.
    */
   | { readonly kind: "hubStatusRead"; readonly conn: ConnId; readonly id: number }
+  /** Read credentials only if the hub computer is still on the confirmed network. */
+  | { readonly kind: "hostWifiRead"; readonly request: RequestId; readonly name: string }
   // The joint step 0 of M3 and M4 (docs/m3-m4-plan.md). The relay's (m4-design section 4):
   /** Open the relay link to `url`, or close it (null: none). At boot and when the setting changes. */
   | { readonly kind: "relayConnect"; readonly url: string | null }
@@ -311,6 +313,7 @@ export const EFFECT_KINDS = [
   "transferGrant",
   "transferRevoke",
   "bluetoothSession",
+  "hostWifiRead",
 ] as const satisfies readonly Effect["kind"][];
 
 /** Compile-time proof that `EFFECT_KINDS` lists every effect kind. */

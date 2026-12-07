@@ -132,7 +132,7 @@ describe("the versions' gate", () => {
 });
 
 describe("version 2's rows", () => {
-  test("23 new operations, each with the designs' rule", () => {
+  test("25 new operations, each with the designs' rule", () => {
     const rules = Object.fromEntries(
       NEW_OPS_V2.map((op) => [
         op,
@@ -140,6 +140,8 @@ describe("version 2's rows", () => {
       ]),
     );
     expect(rules).toEqual({
+      "site.wifiStatus": [false, "any", false],
+      "site.wifiFromHubComputer": [true, "MS", false],
       "backup.keyHeld": [true, "own", false],
       "pair.prepare": [true, "MS", false],
       "pair.finish": [true, "MS", false],
