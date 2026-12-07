@@ -85,7 +85,7 @@ export function hostNetworkChanged(slice: SiteSlice, ctx: Context) {
   }));
 }
 
-/** Formats the last observation for the local control socket only. */
+/** Formats the last observation for replies that show the hub computer's connection. */
 export function hostNetworkShown(
   view: HubState,
 ): Extract<CommandResult, { kind: "siteShow" }>["thisComputer"] {

@@ -249,6 +249,7 @@ export const CONTROL_OPS = [
  * step 2), which it does since B6 joined version 2 (`controlOps` below).
  */
 export const CONTROL_OPS_V2 = [
+  "site.wifiFromHubComputer",
   "relay.status",
   "relay.set",
   "update.offers",

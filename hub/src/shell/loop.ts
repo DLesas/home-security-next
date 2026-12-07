@@ -48,6 +48,7 @@ import {
   type CommitOutcome,
   type FileOutcome,
   type HubEvent,
+  type HostWifiRead,
   INPUT_ENTROPY_BYTES,
 } from "../core/model/events.ts";
 import type { CoreDeps } from "../core/model/handler.ts";
@@ -122,6 +123,7 @@ export type RelayLoopEffect = Extract<
 
 /** `firmware.bluetooth`'s reply for the shell to send (m3-updates-design section 5). */
 export type BluetoothSessionLoopEffect = Extract<Effect, { readonly kind: "bluetoothSession" }>;
+type HostWifiLoopEffect = Extract<Effect, { readonly kind: "hostWifiRead" }>;
 
 /** Commit outcomes one turn hands the core; any more wait for the next turn. */
 const MAX_OUTCOMES_PER_TURN = 4;
@@ -186,6 +188,8 @@ export interface LoopPorts {
    * only after the commit that holds the session's nonce, held after a failed one as an answer is.
    */
   readonly bluetoothSession?: (effect: BluetoothSessionLoopEffect) => void;
+  /** Asks the local helper for the confirmed network without blocking a turn. */
+  readonly readHostWifi?: (name: string) => PromiseLike<HostWifiRead>;
   /** Each commit's records, once committed: the healthy mark watches for `update_healthy`. */
   readonly committed?: (records: readonly AuditRecord[]) => void;
   /**
@@ -233,6 +237,7 @@ export class HubLoop {
     | { readonly kind: "relay"; readonly effect: RelayLoopEffect }
     | { readonly kind: "fileJob"; readonly job: JobId; readonly work: FileWork }
     | { readonly kind: "bluetoothSession"; readonly effect: BluetoothSessionLoopEffect }
+    | { readonly kind: "hostWifiRead"; readonly effect: HostWifiLoopEffect }
   )[] = [];
   #failing = false;
   #faultTimes: Mono[] = [];
@@ -514,6 +519,7 @@ export class HubLoop {
       else if (item.kind === "channel") this.#ports.channel?.perform(item.effect);
       else if (item.kind === "relay") this.#ports.relay?.perform(item.effect);
       else if (item.kind === "bluetoothSession") this.#ports.bluetoothSession?.(item.effect);
+      else if (item.kind === "hostWifiRead") this.#readHostWifi(item.effect);
       else jobs.push({ job: item.job, work: item.work });
     }
   }
@@ -646,6 +652,10 @@ export class HubLoop {
         return;
       case "fileJob":
         return;
+      case "hostWifiRead":
+        if (committed && !this.#failing) this.#readHostWifi(effect);
+        else this.#held.push({ kind: "hostWifiRead", effect });
+        return;
       // The relay client's effects (m4-design section 4), held as the channel's are.
       case "relayConnect":
       case "relayRoster":
@@ -676,6 +686,24 @@ export class HubLoop {
         else this.#held.push({ kind: "bluetoothSession", effect });
         return;
     }
+  }
+
+  /** Returns a helper answer in a later turn without recording its contents. */
+  #readHostWifi({ request, name }: HostWifiLoopEffect): void {
+    /** Keeps the original request number across the asynchronous read. */
+    const finish = (result: HostWifiRead): void => {
+      this.enqueue({
+        kind: "siteWifiFromHostRead",
+        request,
+        result: result.ok ? { ok: true, credentials: () => result } : result,
+      });
+    };
+    const read = this.#ports.readHostWifi;
+    if (read === undefined) finish({ ok: false, reason: "helperUnavailable" });
+    else
+      void read(name).then(finish, () => {
+        finish({ ok: false, reason: "readFailed" });
+      });
   }
 
   #notBuilt(kind: string): void {

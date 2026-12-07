@@ -19,7 +19,13 @@
  * - **Cancel** and **force**, only while announcing; a restart resumes at its stage.
  */
 import { ok, type Result } from "neverthrow";
-import { ByteWriter, concatBytes } from "@hsn/protocol";
+import {
+  ByteWriter,
+  concatBytes,
+  MAX_WIFI_NAME_BYTES,
+  MAX_WIFI_PASSWORD_BYTES,
+} from "@hsn/protocol";
+import { WIFI_FROM_HUB_COMPUTER_REFUSALS } from "@hsn/protocol/app";
 import {
   EMPTY_HOST_WIFI,
   HOST_NETWORK_TIMER,
@@ -235,6 +241,7 @@ function onBoot(
     wifiReports: new Map(),
     wifiConfirmed: new Set(),
     hostWifi: EMPTY_HOST_WIFI,
+    canReadHostWifi: false,
     sensors,
     sirens,
     leftBehind,
@@ -873,7 +880,10 @@ function observeWifi(
 }
 
 /** Writes a new version only when either Wi-Fi byte sequence changed. */
-function setWifi(slice: SiteSlice, message: Extract<Internal, { kind: "siteWifiRequest" }>): Step {
+function setWifi(
+  slice: SiteSlice,
+  message: Pick<Extract<Internal, { kind: "siteWifiRequest" }>, "request" | "name" | "password">,
+): Step {
   const reply = answer(message.request, { ok: true, result: { kind: "siteWifi" } });
   const current = slice.row;
   if (
@@ -892,6 +902,27 @@ function setWifi(slice: SiteSlice, message: Extract<Internal, { kind: "siteWifiR
   return ok({
     slice: resetHostWatch({ ...slice, row, wifiConfirmed: new Set() }),
     out: [rowWrite(row), { ...reply, siteWifiChanged: true }],
+  });
+}
+
+/** Refuses a host read using a fixed protocol error that carries no credentials. */
+function refuseHostWifi(
+  slice: SiteSlice,
+  request: RequestId,
+  reason: keyof typeof WIFI_FROM_HUB_COMPUTER_REFUSALS,
+): Step {
+  return ok({
+    slice,
+    out: [
+      answer(request, {
+        ok: false,
+        error: {
+          code: "opRefused",
+          message: "the host Wi-Fi read was refused",
+          app: WIFI_FROM_HUB_COMPUTER_REFUSALS[reason],
+        },
+      }),
+    ],
   });
 }
 
@@ -926,6 +957,31 @@ function handleMessage(slice: SiteSlice, message: Internal, ctx: Context): Step 
       return setSite(slice, message, ctx);
     case "siteWifiRequest":
       return setWifi(slice, message);
+    case "siteWifiFromHostRequested":
+      return ok({
+        slice,
+        out: [{ kind: "hostWifiRead", request: message.request, name: message.name }],
+      });
+    case "siteWifiFromHostRead": {
+      const { request, result } = message;
+      if (!result.ok) return refuseHostWifi(slice, request, result.reason);
+      const { name, password } = result.credentials();
+      if (
+        name.length === 0 ||
+        name.length > MAX_WIFI_NAME_BYTES ||
+        password.length > MAX_WIFI_PASSWORD_BYTES
+      )
+        return refuseHostWifi(slice, request, "readFailed");
+      return setWifi(slice, { request, name, password });
+    }
+    case "hostWifiHelperReady":
+      return ok({
+        slice:
+          slice.canReadHostWifi === message.ready
+            ? slice
+            : { ...slice, canReadHostWifi: message.ready },
+        out: [],
+      });
     case "hostNetwork":
       return ok({ slice: observeHostNetwork(slice, message.network, ctx.now.mono), out: [] });
     case "accepted":

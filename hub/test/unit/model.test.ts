@@ -132,8 +132,9 @@ describe("messages and effects", () => {
     // A compile-time check: no internal message kind is an effect kind.
     const disjoint: Extract<Internal["kind"], Effect["kind"]> extends never ? true : false = true;
     expect(disjoint).toBe(true);
-    // M1a's seven, M2's seven (m2-design.md section 2), and the joint step 0's seven.
-    expect(EFFECT_KINDS).toHaveLength(21);
+    // M1a's seven, M2's seven, the joint step 0's seven, and the host Wi-Fi read.
+    expect(EFFECT_KINDS).toHaveLength(22);
+    expect(EFFECT_KINDS).toContain("hostWifiRead");
   });
 
   test("the module order is section 2's table, M2's seven in their places (m2-design.md section 2)", () => {

@@ -1,10 +1,13 @@
 /** Site Wi-Fi observations and audit records for D151. */
 import { MessageType, type MessageOf, Role } from "@hsn/protocol";
+import type { AppOpReplyV2 } from "@hsn/protocol/app";
 import type { Context } from "../model/handler.ts";
 import type { DeviceId } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
 import type { SiteRow } from "../model/rows.ts";
-import { hubEventRecord } from "../registry/view.ts";
+import type { HubState } from "../model/state.ts";
+import { hubEventRecord, isWorking, registeredDevices, sameBytes } from "../registry/view.ts";
+import { hostNetworkShown } from "./host-wifi.ts";
 
 type WifiDetails = MessageOf<typeof MessageType.WifiDetails>;
 type Accepted = Extract<Internal, { kind: "accepted" }>;
@@ -17,6 +20,50 @@ export const WIFI_NOT_JOINED = "wifi_not_joined";
 /** The wire version is zero precisely when there are no details to send. */
 export function siteWifiVersion(site: SiteRow): number {
   return site.wifiName.length === 0 ? 0 : site.wifiVersion;
+}
+
+type WifiStatus = AppOpReplyV2<"site.wifiStatus">;
+
+/** Describes the newest report, using stored failures until the device confirms the version. */
+function wifiDeviceState(
+  report: WifiReport | undefined,
+  version: number,
+  failed: boolean,
+): WifiStatus["devices"][number]["state"] {
+  if (report?.held === version) return "current";
+  if (version !== 0 && (report?.notJoined === version || failed)) return "notJoined";
+  if (report?.held !== undefined || report?.notJoined !== undefined) return "waiting";
+  return "unknown";
+}
+
+/** Builds the v2 status from the host observation and each paired siren and gateway. */
+export function siteWifiStatus(view: HubState): WifiStatus {
+  const { row, wifiReports, hostWifi } = view.site;
+  const version = siteWifiVersion(row);
+  const observed = hostNetworkShown(view);
+  const network = hostWifi.network;
+  const hubComputer: WifiStatus["hubComputer"] =
+    observed?.kind === "wifi" && network?.kind === "wifi"
+      ? {
+          state: "wifi",
+          name: observed.name,
+          sameAsSite: sameBytes(network.name, row.wifiName),
+          canReadPassword: view.site.canReadHostWifi,
+        }
+      : { state: network?.kind === "cable" || network?.kind === "none" ? network.kind : "unknown" };
+  const failed = new Set<number>();
+  const bytes = row.wifiFailedDevices;
+  const ids = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let offset = 0; offset + 4 <= ids.byteLength; offset += 4) {
+    failed.add(ids.getUint32(offset, true));
+  }
+  const devices = registeredDevices(view)
+    .filter((row) => isWorking(row.state) && (row.role === Role.Siren || row.role === Role.Gateway))
+    .map(({ id }) => ({
+      id,
+      state: wifiDeviceState(wifiReports.get(id), version, failed.has(id)),
+    }));
+  return { version, hubComputer, devices };
 }
 
 /** Whether a device with a known version can use the current details. */
