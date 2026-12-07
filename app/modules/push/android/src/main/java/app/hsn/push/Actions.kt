@@ -83,6 +83,7 @@ internal object Outcomes {
       Notification.Builder(context, "outcome")
         .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
         .setContentText(words.word(if (ok) "succeeded" else "failed"))
+        .setContentIntent(notificationTap(context))
         .setAutoCancel(true)
         .build(),
     )

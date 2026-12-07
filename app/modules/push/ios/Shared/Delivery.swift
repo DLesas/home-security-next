@@ -6,6 +6,16 @@ struct Display {
   let critical: Bool
 }
 
+extension Alert {
+  /// Gives the app only the authenticated fields used to open a page.
+  var tapFields: Fields {
+    var fields: Fields = ["kind": kind, "category": category]
+    // UserNotifications requires property-list values, so a missing device is omitted.
+    fields["device"] = device
+    return fields
+  }
+}
+
 extension HomeState {
   /// Selects the same display identity, deduplication and loudness as Kotlin's receiver.
   func display(_ alert: Alert) -> Display? {

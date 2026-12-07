@@ -35,6 +35,7 @@ open class SealedMessagingService : ExpoFirebaseMessagingService() {
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(title)
                 .setContentText(body)
+                .setContentIntent(notificationTap(this, alert.tapFields()))
                 .setStyle(Notification.BigTextStyle().bigText(body))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
             if (decision.critical) builder.setCategory(Notification.CATEGORY_ALARM)

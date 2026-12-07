@@ -61,6 +61,26 @@ final class PushRulesTests: XCTestCase {
     }
   }
 
+  /// The extension hands Expo only routing fields, using property-list values for UserNotifications.
+  func testTapFields() throws {
+    let words = try words()
+    let rows = try XCTUnwrap(vectors()["seal"] as? [Fields])
+    var hasDevice = false
+    var noDevice = false
+    for row in rows {
+      let content = try XCTUnwrap(row["content"] as? Fields)
+      let alert = try XCTUnwrap(Envelope.parse(content, categories: words.categoryNames))
+      let fields = alert.tapFields
+      XCTAssertEqual(fields["kind"] as? String, alert.kind)
+      XCTAssertEqual(fields["category"] as? String, alert.category)
+      XCTAssertEqual(fields["device"] as? Int64, alert.device)
+      XCTAssertEqual(fields.count, alert.device == nil ? 2 : 3)
+      XCTAssertTrue(PropertyListSerialization.propertyList(["body": fields], isValidFor: .binary))
+      if alert.device == nil { noDevice = true } else { hasDevice = true }
+    }
+    XCTAssertTrue(hasDevice && noDevice)
+  }
+
   /// Compares every field that can affect displayed or remembered alert content.
   func testOpensPublishedVectors() throws {
     let words = try words()

@@ -88,6 +88,17 @@ class PushRulesTest {
   private val countdown = Corpus.goodAt(0)
   private val alarm = Corpus.goodAt(1)
   private val unreachable = Corpus.goodAt(5)
+
+  /** The notification carries only routing fields and omits a missing device. */
+  @Test
+  fun tapFields() {
+    checkNotNull(countdown.device)
+    check(unreachable.device == null)
+    check(countdown.tapFields() == mapOf(
+      "kind" to countdown.kind, "category" to countdown.category, "device" to countdown.device,
+    ))
+    check(unreachable.tapFields() == mapOf("kind" to unreachable.kind, "category" to unreachable.category))
+  }
   private val back = Corpus.goodAt(6)
 
   /** The service itself can still open a previously sealed alert while a new key is staged. */

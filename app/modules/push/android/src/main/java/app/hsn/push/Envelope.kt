@@ -23,7 +23,14 @@ internal data class Alert(
   val names: Fields,
   val detail: Fields,
   val action: String?,
-)
+) {
+  /** Gives the app only the authenticated fields used to open a page. */
+  fun tapFields(): Map<String, Any> = buildMap {
+    put("kind", kind)
+    put("category", category)
+    device?.let { put("device", it) }
+  }
+}
 
 /** Accepts the confirmed key and its staged replacement until the hub acknowledges the switch. */
 internal fun targetFor(hub: String, generations: Fields, id: String): Target? {
