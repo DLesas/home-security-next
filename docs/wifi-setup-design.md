@@ -22,7 +22,7 @@ As it was on 2026-12-04, before this was built:
 
 Windows and Linux are parsed from sample outputs only (English and German for Windows); neither has been run on a real machine yet. The hub reads the name at start and every 60 seconds. `hsn site show` shows it to the person at the computer; it goes into no log and no event.
 
-**The password.** Every system guards saved Wi-Fi passwords, and the hub's own service account has no right to them. So the service never reads the password. A person does, once, with the system's own permission prompt:
+**The password.** Every system guards saved Wi-Fi passwords, and the hub's own service account has no right to them. So the hub's service never reads the password itself. On Windows a helper set up by the installer reads it for the hub when a person asks ("The helper on Windows", below). Everywhere else, and on Windows when the helper is missing, a person at the hub computer reads it once, with the system's own permission prompt:
 
 | System | How ‡ | The prompt |
 | --- | --- | --- |
@@ -33,8 +33,18 @@ Windows and Linux are parsed from sample outputs only (English and German for Wi
 **Where it is offered.**
 
 1. **At install.** The installer already runs with administrator rights. After the hub is set up it says: "This computer is on the Wi-Fi network 'X'. Use it for your sirens and for device updates?" On yes it reads the password and hands name and password to the hub as `site.wifi` does.
-2. **Later, on the hub computer.** `hsn site wifi --from-this-computer` does the same, and asks for the rights it needs.
-3. **In the app.** The Wi-Fi page shows the name the hub computer is on as a suggestion, with the password field empty. The app cannot raise a prompt on the hub computer, so the password is typed there, or the page says to run the command above on the hub computer.
+2. **Later, on the hub computer.** `hsn site wifi --from-this-computer` does the same. On Windows it uses the helper, with no second prompt, when the helper is there; otherwise it asks for the rights it needs.
+3. **In the app.** When the hub computer is on another Wi-Fi network than the site's, the Wi-Fi page says "The hub computer is on X." Where the helper can read the password, one button, "Use this network", sets the site's Wi-Fi to it. Where it cannot, "Use this name" fills in the name and the password is typed. The suggestion is not shown when the two networks are the same.
+
+**The helper on Windows (D152).** A request from the phone cannot raise a permission prompt on the hub computer. So the installer, which already runs with administrator rights, registers a second service, `HSNHubWifi`:
+
+- It is the hub's own program started with `--host-wifi-helper`. It starts only when asked, runs as the system account, answers one request and exits.
+- It takes no input but "probe" or "read". It works out the network the computer is on by itself, so it cannot be asked for any other network's password. For "read" it looks at the network, reads the saved password, looks at the network again, and answers only if both looks agree.
+- It answers on a local socket in its own folder, `%ProgramData%\HSN Hub Wi-Fi\`. The hub's service account may start the service and connect to the socket, and nothing more.
+- The hub probes it at start; the answer is the `canReadPassword` the app sees. The hub asks it to read only for a request a person made: `site.wifiFromHubComputer` from the app, with the name the person saw, or the command. If the computer has moved to another network since, the request is refused as `networkChanged`. The other refusals are `wifiHelperUnavailable`, `noSavedPassword` and `wifiReadFailed`.
+- What it read is handed on exactly as a typed `site.wifi` is: the same version count, the same sending to devices, the same records, and the name and password in no log.
+
+On a hosted Windows machine with no Wi-Fi the installed helper answered "not on Wi-Fi" in 0.93 to 0.98 s, and the installer's checks covered its service settings, its access lists, that it exits after answering, upgrade, uninstall, and removal with data. Reading a real saved password is not measured: it waits for a trial on a Windows PC on Wi-Fi ‡.
 
 **When it is not offered.** The command and the installer say why and fall back to typing:
 
@@ -42,7 +52,7 @@ Windows and Linux are parsed from sample outputs only (English and German for Wi
 - the network asks for a user name as well (a work network): the boards cannot join it;
 - the computer is on the 5 GHz band of a network whose 2.4 GHz band has a different name. The boards use 2.4 GHz only. Where one name covers both bands, as most home routers do, it is offered, with one line saying the boards will use the 2.4 GHz band.
 
-**What is never done.** The hub does not read the password without a person's yes, does not log it, and does not show it. A password read from the system is treated exactly as a typed one.
+**What is never done.** The hub does not read the password without a person's request, does not log it, and does not show it. It never sets the site's Wi-Fi by itself (D152). A password read from the system is treated exactly as a typed one.
 
 ## 3. A Wi-Fi change reaches paired devices
 
@@ -69,9 +79,9 @@ Built on 2026-12-05, firmware and hub. The rules are in [protocol.md](protocol.m
 | --- | --- |
 | [protocol.md](protocol.md) | The Wi-Fi details message and its exchange; the Wi-Fi version in the pairing data, in the siren and gateway reports, and in a sensor's Started and update query |
 | Firmware core (frozen) | Opening the message, keeping old and new details, reporting the version |
-| Hub | The site's Wi-Fi version, who holds which, sending until held; `hsn site wifi --from-this-computer`; the name the computer is on in `site.show` |
-| Installer | The offer at install |
-| App | The suggested name on the Wi-Fi page, and each device's "has the current Wi-Fi" state |
+| Hub | The site's Wi-Fi version, who holds which, sending until held; `hsn site wifi --from-this-computer`; the name the computer is on in `site.show`; for the app, `site.wifiStatus` (the computer's network, and each siren's and gateway's state: current, waiting, could not join, not known) and `site.wifiFromHubComputer` (app channel version 2). The states are held in memory: after a hub restart a device is "not known" until it is heard, except a stored failure, which shows at once |
+| Installer | The helper service on Windows and its folder, removed again at uninstall. The offer at install is held until the trial on a Windows PC |
+| App | The suggestion on the Wi-Fi page; under it "Devices and this Wi-Fi", closed by default, with each device's state; one line on the device's own page |
 
 ## 5. Chosen by the product owner on 2026-12-04
 
@@ -84,7 +94,7 @@ Built on 2026-12-05, firmware and hub. The rules are in [protocol.md](protocol.m
 
 The open point was how the hub gets the password when the request comes from the phone: the app cannot raise a permission prompt on the hub computer.
 
-1. **A helper on Windows.** The installer sets up a small helper with administrator rights. The hub asks it for the name and the saved password of the network the computer is on. Being built; the real read waits for a trial on a Windows PC with Wi-Fi ‡.
+1. **A helper on Windows.** The installer sets up a small helper with administrator rights. The hub asks it for the saved password of the network the computer is on. Built (section 2, "The helper on Windows"); the real read waits for a trial on a Windows PC with Wi-Fi ‡.
 2. **A person asks every time.** The hub never changes the site's Wi-Fi by itself. When its computer moves to another network it notifies, as chosen on 2026-12-04, and the app then offers that network with one tap. Rejected: switching automatically when the old network is out of range.
 3. **Out of the way in the app.** Nothing about Wi-Fi on the home screen. The suggestion appears on the Wi-Fi page only when the computer's network differs from the site's. Each siren's and gateway's state (has the details, waiting, could not join, not known) is low on that page and on the device's own page. Only a failure is brought to the person, by the notification of section 3.
 4. **macOS and Linux have no helper.** There the password is typed, or read by the command with the system's own prompt where the system allows it.
