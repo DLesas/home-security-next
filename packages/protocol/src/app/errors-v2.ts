@@ -58,6 +58,11 @@ export const INVALID_REASONS_V2 = [
   "noImage",
   /** The device's role is not among the image's roles. */
   "wrongRole",
+  // ----- Wi-Fi on the hub computer (D151) -----
+  "networkChanged",
+  "wifiHelperUnavailable",
+  "noSavedPassword",
+  "wifiReadFailed",
 ] as const;
 
 /** `busy`'s `because` in version 2. */

@@ -30,6 +30,7 @@ import {
   rolloutDeviceObject,
   rolloutObject,
   rolloutRef,
+  siteWifiStatusObject,
   snapshotObjectV2,
   versionText,
 } from "./objects-v2.ts";
@@ -149,6 +150,15 @@ export const APP_OPS_V2 = {
     R("a linked phone (kind phone), at any time", "own"),
     empty,
     APP_OPS["backup.key"].reply,
+  ),
+
+  // ----- Wi-Fi on the hub computer (D151) -----
+
+  "site.wifiStatus": op(APP_OPS["site.show"], empty, siteWifiStatusObject),
+  "site.wifiFromHubComputer": op(
+    C("MS", "MS"),
+    APP_OPS["site.wifi"].body.unwrap().pick({ name: true }).readonly(),
+    APP_OPS["site.wifi"].reply,
   ),
 
   // ----- The phone design (m3-design sections 3 to 6) -----

@@ -95,6 +95,7 @@ export function consoleOnly(op: AppOp, proto: AppProtoVersion = 1): boolean {
  * `upkeep` check.
  */
 const MANAGE_SYSTEM_V2: ReadonlySet<AppOpNameV2> = new Set<AppOpNameV2>([
+  "site.wifiFromHubComputer",
   "pair.prepare",
   "pair.finish",
   "update.offers",

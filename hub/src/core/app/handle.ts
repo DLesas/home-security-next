@@ -428,6 +428,10 @@ function onVersion2(
     );
   }
   const owner = OP_OWNERS[op.op];
+  if (owner === "site") {
+    answer(NOT_YET);
+    return ok(undefined);
+  }
   if (owner === "upkeep" || owner === "setup" || m3m4OwnerOf(op.op) !== undefined) {
     const to = m3m4OwnerOf(op.op) ?? (owner === "setup" ? "setup" : "upkeep");
     sending.out.push({ kind: "v2OpRequest", owner: to, op, actor, answerTo, record });

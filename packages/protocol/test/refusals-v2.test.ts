@@ -6,9 +6,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import * as refusals from "../src/app/refusals-v2.ts";
+import { appErrorV2 } from "../src/app/errors-v2.ts";
+import { appError } from "../src/app/errors.ts";
 
 describe("version 2's refusal table, row by row", () => {
-  test("the file's tables are these six, and no others", () => {
+  test("the file's tables are these seven, and no others", () => {
     expect(Object.keys(refusals).toSorted()).toStrictEqual([
       "FIRMWARE_BLUETOOTH_REFUSALS",
       "FIRMWARE_FILE_REFUSALS",
@@ -16,7 +18,25 @@ describe("version 2's refusal table, row by row", () => {
       "OFFER_AND_ROLLOUT_REFUSALS",
       "PAIR_PREPARE_REFUSALS",
       "RELAY_SET_REFUSALS",
+      "WIFI_FROM_HUB_COMPUTER_REFUSALS",
     ]);
+  });
+
+  test("site.wifiFromHubComputer", () => {
+    const cases = {
+      networkChanged: { code: "invalid", detail: { field: "name", reason: "networkChanged" } },
+      helperUnavailable: {
+        code: "invalid",
+        detail: { field: "name", reason: "wifiHelperUnavailable" },
+      },
+      noSavedPassword: { code: "invalid", detail: { field: "name", reason: "noSavedPassword" } },
+      readFailed: { code: "invalid", detail: { field: "name", reason: "wifiReadFailed" } },
+    } as const;
+    expect(refusals.WIFI_FROM_HUB_COMPUTER_REFUSALS).toStrictEqual(cases);
+    for (const refusal of Object.values(cases)) {
+      expect(appErrorV2.safeParse(refusal).success).toBe(true);
+      expect(appError.safeParse(refusal).success).toBe(false);
+    }
   });
 
   test("firmware.bluetooth", () => {

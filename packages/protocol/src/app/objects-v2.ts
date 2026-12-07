@@ -63,6 +63,34 @@ export const portValue = z.int().min(1).max(65_535);
  */
 export const homeAddress = z.union([z.ipv4(), z.ipv6()]);
 
+/** The host connection and the last reported Wi-Fi state of paired sirens and gateways. */
+export const siteWifiStatusObject = z
+  .strictObject({
+    version: z.int().min(0).max(255),
+    hubComputer: z.discriminatedUnion("state", [
+      z
+        .strictObject({
+          state: z.literal("wifi"),
+          name: z.string(),
+          sameAsSite: z.boolean(),
+          canReadPassword: z.boolean(),
+        })
+        .readonly(),
+      z.strictObject({ state: z.enum(["cable", "none", "unknown"]) }).readonly(),
+    ]),
+    devices: z
+      .array(
+        z
+          .strictObject({
+            id: deviceRef,
+            state: z.enum(["current", "waiting", "notJoined", "unknown"]),
+          })
+          .readonly(),
+      )
+      .readonly(),
+  })
+  .readonly();
+
 // ----- The relay (docs/m4-design.md sections 3, 4 and 9) -----
 
 /** A relay's URL: `wss://` (or `ws://` for a local relay, which `relay.set` checks, RD 2). */
