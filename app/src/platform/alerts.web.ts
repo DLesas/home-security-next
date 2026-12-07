@@ -1,7 +1,7 @@
 /**
  * Alerting in a browser, the web build's side of `alerts.ts`: the browser's own notification if
- * the person allowed it, and a tone if the browser lets the page make one (most only after it was
- * touched). A web page is no substitute for push: a closed tab is told nothing.
+ * the person allowed it, and no sound (the product owner's decision of 2026-12-07: the page's tone
+ * was removed). A web page is no substitute for push: a closed tab is told nothing.
  */
 import type { NoticePermission } from "./alerts-types";
 
@@ -25,14 +25,6 @@ export function showNotice(title: string, body: string, tag: string): void {
 }
 
 export function tone(): void {
-  try {
-    const context = new AudioContext();
-    const oscillator = context.createOscillator();
-    oscillator.frequency.value = 880;
-    oscillator.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.6);
-  } catch {
-    // No sound allowed: the banner and the screen reader's announcement remain.
-  }
+  // A browser makes no sound: the banner, the browser's notice and the screen reader's
+  // announcement remain.
 }

@@ -5,7 +5,7 @@ What differs between the web build and the phone build (m3-design.md section 2),
 - `client-key.ts`: the record a client keeps per hub, its store, and `seq` (shared).
 - `keys.ts`, `keys.web.ts`, `keys.native.ts`: making the client's key and its Diffie-Hellman; the browser's record in IndexedDB (K1).
 - `save-file*.ts`: handing an export to the person: the browser's download; on a phone the share sheet (`save-file-share.ts`, wave 1).
-- `alerts*.ts`: the system's notification and a tone, for a critical notification while the app is open; on a phone, an announcement and a vibration (`alerts-phone.ts`, wave 1: expo-notifications is not installed).
+- `alerts*.ts`: the system's notification, for a critical notification while the app is open, with no sound in a browser; on a phone, an announcement and a vibration (`alerts-phone.ts`, wave 1: expo-notifications is not installed).
 - `announce*.ts`: saying an alarm, a countdown or an urgent notice to a screen reader at once: iOS is told; a browser and Android read the live region (wave 1).
 - `local-network*.ts`: the local network permission: Android 17's `ACCESS_LOCAL_NETWORK`, asked by the app; iOS's, explained before the first connection (wave 1).
 - `intl*.ts`: what the phone's Hermes lacks of `Intl`: an English `Intl.ListFormat`, installed by the root layout (wave 1).

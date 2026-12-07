@@ -13,6 +13,6 @@ export interface Alerts {
   readonly askNoticePermission: () => Promise<NoticePermission>;
   /** Shows the system's notification, if allowed; `tag` makes repeats of one notification one. */
   readonly showNotice: (title: string, body: string, tag: string) => void;
-  /** A short tone, if the system lets the app make one. */
+  /** A phone's short vibration; nothing in a browser. */
   readonly tone: () => void;
 }

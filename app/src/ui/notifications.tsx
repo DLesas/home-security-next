@@ -315,7 +315,7 @@ export function NotificationsScreen() {
   );
 }
 
-/** The critical notifications not yet read, over every screen, said at once; a tone and the browser's notice for new ones. */
+/** The critical notifications not yet read, over every screen, said at once; the browser's notice for new ones (and a phone's vibration). */
 export function CriticalNotices() {
   const { t } = useTranslation();
   const hub = useHub();
