@@ -238,6 +238,34 @@ describe("opening serial ports on sight", () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
+  test("macOS opens a port again when it closed and its name never left (a board that reset)", async () => {
+    const { list, ports, readDeviceNames, tick } = await darwinWatch(["cu.existing"]);
+    list.mockReturnValue(okAsync([{ path: "/dev/cu.board", vendorId: "303a" }]));
+    readDeviceNames.mockReturnValue(ok(["cu.existing", "cu.board"]));
+    await tick();
+    expect(ports.opened).toEqual(["/dev/cu.board"]);
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    // The link closes; the folder's names are the same at the next poll.
+    ports.opened.length = 0;
+    await tick();
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(ports.opened).toEqual(["/dev/cu.board"]);
+    await tick();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  test("macOS stops trying a closed port after five polls, until the names change", async () => {
+    const { list, ports, readDeviceNames, tick } = await darwinWatch(["cu.existing"]);
+    list.mockReturnValue(okAsync([{ path: "/dev/cu.board", vendorId: "303a" }]));
+    readDeviceNames.mockReturnValue(ok(["cu.existing", "cu.board"]));
+    await tick();
+    ports.opened.length = 0;
+    list.mockReturnValue(okAsync([]));
+    for (let i = 0; i < 8; i++) await tick();
+    expect(list).toHaveBeenCalledTimes(2 + 5);
+  });
+
   test("macOS scans only when the call-out set changes, even at the same size", async () => {
     const { list, readDeviceNames, tick } = await darwinWatch(["cu.first", "cu.second"]);
     readDeviceNames.mockReturnValue(ok(["cu.second", "tty.usb", "cu.first"]));

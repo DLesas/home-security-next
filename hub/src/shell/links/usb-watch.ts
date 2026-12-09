@@ -23,6 +23,9 @@ export const DEVICE_FOLDER = "/dev";
 
 const DEVICE_POLL_MS = 2_000;
 
+/** How many polls in a row try again to open a port that closed while its name stayed. */
+const REOPEN_TRIES = 5;
+
 /** Runs a folder check at each interval and returns the function that cancels it. */
 function repeatDeviceCheck(check: () => void, intervalMs: number): () => void {
   const timer = setInterval(check, intervalMs);
@@ -71,6 +74,8 @@ export class UsbWatch {
   #windows: { close(): Promise<void> } | undefined;
   #closed: Promise<void> | undefined;
   #stopped = false;
+  /** The paths this watcher opened, and the polls left to reopen each one that has closed. */
+  readonly #opened = new Map<string, number>();
 
   constructor(serial: PortOpener, options: UsbWatchOptions) {
     this.#serial = serial;
@@ -207,7 +212,31 @@ export class UsbWatch {
       const before = previous;
       previous = next;
       if (before?.size !== next.size || [...next].some((name) => !before.has(name))) this.scan();
+      else if (this.#closedWithNameLeft(next)) this.scan();
     }, DEVICE_POLL_MS);
+  }
+
+  /**
+   * A board that resets drops its port and brings it back under the same name, often between two
+   * polls, so the names never change. True when a port this watcher opened is closed while its
+   * name is there, for a few polls in a row; then it waits for the names to change.
+   */
+  #closedWithNameLeft(names: ReadonlySet<string>): boolean {
+    let found = false;
+    for (const [path, left] of this.#opened) {
+      if (this.#serial.has(path)) {
+        this.#opened.set(path, REOPEN_TRIES);
+        continue;
+      }
+      if (dirname(path) !== DEVICE_FOLDER || !names.has(basename(path))) {
+        this.#opened.delete(path);
+        continue;
+      }
+      if (left <= 0) continue;
+      this.#opened.set(path, left - 1);
+      found = true;
+    }
+    return found;
   }
 
   /** Opens newly found Espressif ports and explicit paths, or only explicit paths. */
@@ -228,7 +257,9 @@ export class UsbWatch {
         for (const path of wanted) {
           if (this.#serial.has(path)) continue;
           this.#serial.open(path).match(
-            () => undefined,
+            () => {
+              this.#opened.set(path, REOPEN_TRIES);
+            },
             (error) => {
               // A `--serial` path that does not exist yet is opened when it appears.
               this.#options.failed(error);
