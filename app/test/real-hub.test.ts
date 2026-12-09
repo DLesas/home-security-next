@@ -5,7 +5,7 @@
  * against the test hub end runs here, except those a real hub cannot be made to show on demand,
  * which stay in `channel.test.ts` and say why there.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "bun:test";
 import {
   formatTypedCode,
   parseConsoleFragment,
@@ -131,6 +131,49 @@ test("CLI device removal reaches a connected app and stays gone from the next sn
   expect(tookSnapshot).toBe(true);
   expect(snapshotDevices).toEqual([String(S2)]);
   expect(list.ok && list.body.devices.map((device) => device.id)).toEqual([S2]);
+}, 30_000);
+
+test("Home drops Disarm when the hub reports that the last sensor was disarmed", async () => {
+  const { createElement } = await import("react");
+  const { renderWith, textOf } = await import("./support/screens");
+  const { StateField } = await import("../src/ui/state-field");
+  const site = siteSnapshot();
+  const sensor = site.devices.find((row) => row.id === S1) ?? expect.unreachable();
+  const config = site.sensorConfig.find((row) => row.deviceId === S1) ?? expect.unreachable();
+  const house = await startRealHub((dataDir) => {
+    expect(
+      seedPairingSite(dataDir, [
+        { table: "devices", op: "upsert", row: sensor },
+        { table: "sensor_config", op: "upsert", row: config },
+      ]),
+    ).toBe(true);
+  });
+  const app = clientOn(connectFrom(house.consoleOrigin));
+  onTestFinished(async () => {
+    app.stop();
+    await house.stop();
+  });
+  const url = await house.consoleCode();
+  const secret = parseConsoleFragment(url.slice(url.indexOf("#") + 1)) ?? expect.unreachable();
+  app.start();
+  await app.link({ kind: "secret", secret, identity: undefined }, "console", CONSOLE_NAME);
+  expect(await until(() => app.live.getState().rev !== null)).toBe(true);
+  expect((await app.request("subscribe", { topics: ["arming"] })).ok).toBe(true);
+  const modes = Object.values(app.live.getState().modes);
+  const away = modes.find((mode) => mode.fixed === "away") ?? expect.unreachable();
+  const disarmed = modes.find((mode) => mode.fixed === "disarmed") ?? expect.unreachable();
+  expect((await app.request("mode.switch", { mode: away.id })).ok).toBe(true);
+  expect(await until(() => app.live.getState().sensors[S1]?.arm === "armed")).toBe(true);
+  expect((await app.request("disarm", { target: "mine" })).ok).toBe(true);
+  expect(await until(() => app.live.getState().sensors[S1]?.arm === "disarmed")).toBe(true);
+
+  const live = app.live.getState();
+  const html = await renderWith(createElement(StateField), live);
+  expect(html).toMatch(/<h1[^>]*>Disarmed<\/h1>/u);
+  expect(textOf(html)).toContain(`Not known yet: ${sensor.name}.`);
+  expect(html).toContain('aria-label="Arm away"');
+  expect(html).not.toContain('aria-label="Disarm"');
+  expect(live.mode).toEqual({ mode: disarmed.id, modified: false });
 }, 30_000);
 
 describe("linking and the session, on the real hub", () => {

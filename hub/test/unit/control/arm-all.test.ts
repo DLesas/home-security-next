@@ -208,11 +208,12 @@ describe("hsn arm --all and hsn disarm --all as switches (section 1)", () => {
     });
   });
 
-  test("hsn arm and hsn disarm of named sensors are as built: no switch", () => {
+  test("hsn arm and hsn disarm of named sensors need no mode switch", () => {
     const h = home(true);
     h.command({ kind: "arm", sensors: ["front"], continue: false });
+    expect(currentMode(h.world.state)).toEqual({ mode: DISARMED_MODE, modified: true });
     h.command({ kind: "disarm", sensors: ["front"] });
     expect(h.decisions("mode_switched")).toEqual([]);
-    expect(currentMode(h.world.state)).toEqual({ mode: DISARMED_MODE, modified: true });
+    expect(currentMode(h.world.state)).toEqual({ mode: DISARMED_MODE, modified: false });
   });
 });

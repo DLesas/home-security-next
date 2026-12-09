@@ -7,15 +7,15 @@
  *   those rows (a test's) gets the same, in memory.
  * - **Arming requests** (`mode.switch`, `arm`, `disarm`, from control, app or schedules) are
  *   resolved to sensors (`resolve.ts`) and sent to the alarm module as `armSensors` or
- *   `disarmSensors`, which arms, disarms and answers whoever asked. Before sending, layout asks
- *   the alarm's view what the alarm will do: only a switch the alarm will make is recorded
+ *   `disarmSensors`, which arms, disarms and answers whoever asked. Layout reads the alarm's
+ *   plan before it acts: only a switch the alarm will make is recorded
  *   (`mode_switched`, before the per-sensor `armed` and `disarmed`, section 1) and sets the
  *   current mode, clearing `mode_modified` (a schedule's that held sensors back sets it, D117);
  *   every other arming action the alarm takes is recorded as `arming_changed`, its notice's
- *   summary, and one that changes a sensor sets `mode_modified`. A refused request
- *   (`needsConfirmation`) records and changes nothing here.
+ *   summary. If it changes a sensor, the mode becomes Disarmed when none stay armed or waiting;
+ *   otherwise `mode_modified` is set. A refusal records and changes nothing here.
  * - **M1a's `hsn arm <sensor>…` and `hsn disarm <sensor>…`** go to the alarm as built; layout
- *   records their `arming_changed` and sets `mode_modified` as for any arming of a sensor.
+ *   updates the mode and records `arming_changed` as for any arming of a sensor.
  * - **A removed device** leaves its groups: a sensor their members, a siren their lists, and a
  *   list left empty returns its group to every siren (section 7). A device reset by its owner
  *   stays in them until it is added again or removed.
@@ -31,6 +31,7 @@ import {
   actorText,
   alarmSensors,
   armingAskOf,
+  armedForUser,
   armingPlan,
   armRequestAsk,
   disarmingPlan,
@@ -134,14 +135,26 @@ export function loadLayout(snapshot: DurableSnapshot): LayoutSlice {
     modes: new Map([...fixed.map((mode): [ModeId, Mode] => [mode.id, mode]), ...stored]),
     current: state.currentModeId,
     modified: state.modeModified,
+    queuedArming: new Map(),
     sirensGone: new Set(),
   };
 }
 
-/** `mode_modified` set: arming changed since the last switch (section 7). */
-function modified(slice: LayoutSlice): Changed {
-  if (slice.modified) return { slice, out: [] };
-  const next: LayoutSlice = { ...slice, modified: true };
+/** Saves the mode if this arming action changes it or its modified flag. */
+function modeAfterArming(
+  slice: LayoutSlice,
+  view: HubState,
+  arm: boolean,
+  sensors: readonly DeviceId[],
+): Changed {
+  if (sensors.length === 0) return { slice, out: [] };
+  const disarmed = arm ? undefined : new Set(sensors);
+  const modified =
+    disarmed === undefined ||
+    alarmSensors(view).some((sensor) => !disarmed.has(sensor) && armedForUser(view, sensor));
+  const current = modified ? slice.current : DISARMED_MODE;
+  if (current === slice.current && modified === slice.modified) return { slice, out: [] };
+  const next: LayoutSlice = { ...slice, current, modified };
   return {
     slice: next,
     out: [writeNow({ table: "mode_state", op: "upsert", row: modeStateRow(next) })],
@@ -153,8 +166,8 @@ function modified(slice: LayoutSlice): Changed {
  * recorded before the alarm's per-sensor decisions as `arming_changed`, its notice's summary
  * (section 7): value 1 an arm, 0 a disarm; the sensor when it named one; in its detail the
  * sensors it changes, each a device number as u32 LE (`sensorList`), which `notify` reads for the
- * notice's recipients. The actor is the per-sensor decisions' and the cause's (AL8). Then
- * `mode_modified` when it changes a sensor, and the request.
+ * notice's recipients. The actor is the per-sensor decisions' and the cause's (AL8). When a
+ * sensor changes, this also updates the mode state.
  */
 function armingChanged(
   slice: LayoutSlice,
@@ -166,7 +179,6 @@ function armingChanged(
     /** The sensors the action changes, in the alarm's order of acting. */
     readonly changed: readonly DeviceId[];
   },
-  request: Internal | undefined,
 ): Changing {
   return decision(ctx, "routine", {
     kind: "arming_changed",
@@ -175,10 +187,10 @@ function armingChanged(
     value: fields.arm ? 1 : 0,
     detail: sensorList(fields.changed),
   }).map(({ message }) => {
-    const changed = fields.changed.length > 0 ? modified(slice) : { slice, out: [] };
+    const changed = modeAfterArming(slice, ctx.view, fields.arm, fields.changed);
     return {
       slice: changed.slice,
-      out: [message, ...changed.out, ...(request === undefined ? [] : [request])],
+      out: [message, ...changed.out],
     };
   });
 }
@@ -205,97 +217,94 @@ function onArmingOp(slice: LayoutSlice, ctx: Context, message: Message<"opReques
   const { op, actor, answerTo, record } = message;
   if (!isArmingOp(op)) return unchanged(slice);
   const resolved = resolve(ctx.view, slice, op, actor);
-  const text = actorText(actor);
-  switch (resolved.kind) {
-    case "notFound":
-      return ok({
-        slice,
-        out: answered(answerTo, {
-          ok: false,
-          error: { code: "notFound", detail: { what: resolved.what, id: resolved.id } },
-        }),
-      });
-    case "disarm": {
-      // A schedule's disarm holds back the triggers and counting sensors (D117): the alarm
-      // follows the actor, and so does the plan read here.
-      const plan = disarmingPlan(ctx.view, resolved.sensors, actor.kind === "schedule");
-      const request: Internal = {
-        kind: "disarmSensors",
-        sensors: resolved.sensors,
-        actor,
-        answerTo,
-        record,
-      };
-      if (plan.unknown.length > 0) return ok({ slice, out: [request] });
-      return armingChanged(
-        slice,
-        ctx,
-        {
-          arm: false,
-          sensor: namedSensor(op),
-          record,
-          changed: plan.toDisarm,
-        },
-        request,
-      );
-    }
-    case "arm": {
-      const request: Message<"armSensors"> = {
-        kind: "armSensors",
-        sensors: resolved.sensors,
-        mode: resolved.mode?.id,
-        confirm: resolved.confirm,
-        actor,
-        answerTo,
-        record,
-      };
-      const plan = armingPlan(ctx.view, armingAskOf(request));
-      if (plan.kind !== "go") return ok({ slice, out: [request] });
-      const mode = resolved.mode;
-      if (mode === undefined) {
-        return armingChanged(
-          slice,
-          ctx,
-          {
-            arm: true,
-            sensor: namedSensor(op),
-            record,
-            changed: plan.toArm,
-          },
-          request,
-        );
-      }
-      // The switch sets the current mode and clears `mode_modified` (section 7); a schedule's
-      // that held sensors back (D117) leaves arming other than the mode's, and sets it.
-      const next: LayoutSlice = { ...slice, current: mode.id, modified: plan.heldBack.length > 0 };
-      // A switch to the mode already current, unchanged, writes nothing: the row is as it is.
-      const same = next.current === slice.current && next.modified === slice.modified;
-      // Written now (section 11, "Step 1's questions, settled"): in the switch's own commit, and
-      // a switch that changes no sensor is not lost in a power cut either.
-      return decision(ctx, "now", {
-        kind: "mode_switched",
-        device: undefined,
-        cause: record,
-        value: mode.id,
-        detail: actorDetail(text),
-      }).map(({ message: switched }) => ({
-        slice: same ? slice : next,
-        out: [
-          switched,
-          ...(same
-            ? []
-            : [writeNow({ table: "mode_state", op: "upsert", row: modeStateRow(next) })]),
-          request,
-        ],
-      }));
-    }
+  if (resolved.kind === "notFound") {
+    return ok({
+      slice,
+      out: answered(answerTo, {
+        ok: false,
+        error: { code: "notFound", detail: { what: resolved.what, id: resolved.id } },
+      }),
+    });
   }
+  const fields = { sensors: resolved.sensors, actor, answerTo, record };
+  const request: Message<"armSensors"> | Message<"disarmSensors"> =
+    resolved.kind === "disarm"
+      ? { ...fields, kind: "disarmSensors" }
+      : { ...fields, kind: "armSensors", mode: resolved.mode?.id, confirm: resolved.confirm };
+  const sensor = namedSensor(op);
+  if (actor.kind !== "schedule" && slice.queuedArming.size === 0) {
+    return recordArming(slice, ctx, request, sensor).map((changed) => ({
+      slice: changed.slice,
+      out: [...changed.out, request],
+    }));
+  }
+  // Schedules can queue several requests in one step. Let earlier requests reach the alarm
+  // before recording each of these so it sees the arming state those requests left behind.
+  return ok({
+    slice: { ...slice, queuedArming: new Map(slice.queuedArming).set(record, sensor) },
+    out: [request],
+  });
+}
+
+/** Records a resolved request and updates the mode from the alarm's plan. */
+function recordArming(
+  slice: LayoutSlice,
+  ctx: Context,
+  message: Message<"armSensors"> | Message<"disarmSensors">,
+  sensor: DeviceId | undefined,
+): Changing {
+  const { actor, record, sensors } = message;
+  const fields = { sensor, record };
+  if (message.kind === "disarmSensors") {
+    const plan = disarmingPlan(ctx.view, sensors, actor.kind === "schedule");
+    if (plan.unknown.length > 0) return unchanged(slice);
+    return armingChanged(slice, ctx, { ...fields, arm: false, changed: plan.toDisarm });
+  }
+
+  const plan = armingPlan(ctx.view, armingAskOf(message));
+  if (plan.kind !== "go") return unchanged(slice);
+  const mode = message.mode;
+  if (mode === undefined) {
+    return armingChanged(slice, ctx, { ...fields, arm: true, changed: plan.toArm });
+  }
+
+  // The switch sets the current mode and clears `mode_modified`, unless a schedule held sensors
+  // back (D117). Write the row now even when no sensor changes (section 11).
+  const next: LayoutSlice = { ...slice, current: mode, modified: plan.heldBack.length > 0 };
+  const same = next.current === slice.current && next.modified === slice.modified;
+  return decision(ctx, "now", {
+    kind: "mode_switched",
+    device: undefined,
+    cause: record,
+    value: mode,
+    detail: actorDetail(actorText(actor)),
+  }).map(({ message: switched }) => ({
+    slice: same ? slice : next,
+    out: [
+      switched,
+      ...(same ? [] : [writeNow({ table: "mode_state", op: "upsert", row: modeStateRow(next) })]),
+    ],
+  }));
+}
+
+/** Records a deferred request immediately before the alarm acts on it. */
+function onQueuedArming(
+  slice: LayoutSlice,
+  ctx: Context,
+  message: Message<"armSensors"> | Message<"disarmSensors">,
+): Changing {
+  const { record } = message;
+  if (!slice.queuedArming.has(record)) return unchanged(slice);
+  const sensor = slice.queuedArming.get(record);
+  const queuedArming = new Map(slice.queuedArming);
+  queuedArming.delete(record);
+  return recordArming({ ...slice, queuedArming }, ctx, message, sensor);
 }
 
 /**
  * M1a's `hsn arm <sensor>…` and `hsn disarm <sensor>…`, which go to the alarm as built (AL1):
  * one the alarm will take is recorded here as `arming_changed`, `hsn`'s through layout (section
- * 11, "Step 1's questions, settled"), and one that changes a sensor sets `mode_modified`.
+ * 11, "Step 1's questions, settled"), and one that changes a sensor updates the mode state.
  */
 function onM1Request(
   slice: LayoutSlice,
@@ -308,11 +317,11 @@ function onM1Request(
   if (message.kind === "disarmRequest") {
     const plan = disarmingPlan(ctx.view, sensors, false);
     if (plan.unknown.length > 0) return unchanged(slice);
-    return armingChanged(slice, ctx, { ...fields, arm: false, changed: plan.toDisarm }, undefined);
+    return armingChanged(slice, ctx, { ...fields, arm: false, changed: plan.toDisarm });
   }
   const plan = armingPlan(ctx.view, armRequestAsk(sensors, message.continueOpen));
   if (plan.kind !== "go") return unchanged(slice);
-  return armingChanged(slice, ctx, { ...fields, arm: true, changed: plan.toArm }, undefined);
+  return armingChanged(slice, ctx, { ...fields, arm: true, changed: plan.toArm });
 }
 
 /**
@@ -441,6 +450,9 @@ function route(slice: LayoutSlice, message: Internal, ctx: Context): Changing {
         );
       }
       return ok({ slice, out: [notBuiltAnswer(message)] });
+    case "armSensors":
+    case "disarmSensors":
+      return onQueuedArming(slice, ctx, message);
     case "armRequest":
     case "disarmRequest":
       return onM1Request(slice, ctx, message);

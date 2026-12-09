@@ -1,11 +1,11 @@
 /**
  * The layout module's slice (m2-design.md section 2, module 7; section 4; section 7, "Modes,
  * groups and arming"): groups and their members, the sirens of each group, modes and their
- * groups, and the current mode with whether arming has changed since the last switch
- * (`mode_state`, this module's single row). Armed state stays the alarm's, per sensor (D74):
+ * groups, and the current mode and its modified flag (`mode_state`, this module's single row).
+ * Armed state stays the alarm's, per sensor (D74):
  * modes and groups only choose sensors. Configuration, read whole at start and written now.
  */
-import type { DeviceId, GroupId, ModeId } from "../model/ids.ts";
+import type { DeviceId, GroupId, ModeId, Seq } from "../model/ids.ts";
 import { AWAY_MODE, DISARMED_MODE } from "../model/ids.ts";
 import { ModeFixed } from "../model/rows.ts";
 import type { TimerOf } from "../model/timers.ts";
@@ -38,8 +38,10 @@ export interface LayoutSlice {
   readonly modes: ReadonlyMap<ModeId, Mode>;
   /** `mode_state.current_mode_id`: null when arming matches no mode (the migration's mixed site). */
   readonly current: ModeId | null;
-  /** `mode_state.mode_modified`: arming changed since the last switch ("Away, changed"). */
+  /** `mode_state.mode_modified`: arming changed or a switch held sensors back. */
   readonly modified: boolean;
+  /** Requests to plan at the alarm, by command record, with the sensor named explicitly, if any. */
+  readonly queuedArming: ReadonlyMap<Seq, DeviceId | undefined>;
   /**
    * D144: the groups that chose sirens and have none of them in use, each already recorded
    * (`group_sirens_gone`, `gone.ts`). Memory only: rebuilt at a start.
@@ -60,5 +62,6 @@ export const EMPTY_LAYOUT_SLICE: LayoutSlice = {
   modes: new Map(FIXED_MODES.map((mode) => [mode.id, mode])),
   current: null,
   modified: false,
+  queuedArming: new Map(),
   sirensGone: new Set(),
 };
