@@ -190,8 +190,7 @@ bool SetupService::wifi_trial_expired(LogBuffer& log, Instant now) {
   if (wifi_trial_.update(failed) != HalError::none) {
     log.add(now, LogLevel::error, log_code::storage_failed, "wifi trial result write");
   }
-  log.add(now, LogLevel::warning, log_code::wifi_not_joined, "wifi details not joined",
-          failed.version);
+  log.add(now, LogLevel::warning, log_code::wifi_not_joined, "wifi join failed", failed.version);
   return true;
 }
 

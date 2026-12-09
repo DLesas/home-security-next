@@ -150,7 +150,8 @@ TEST_CASE("a siren tries Wi-Fi credentials durably, reports the outcome and keep
     std::size_t failures = 0;
     for (const auto& log : site.hub.log_entries_from("siren")) {
       if (log.code == device::log_code::wifi_not_joined) {
-        CHECK(log.text == "wifi details not joined 255");
+        CHECK(log.text.size() <= device::kLogTextSize);
+        CHECK(log.text == "wifi join failed 255");
         ++failures;
       }
     }
