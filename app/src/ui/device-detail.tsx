@@ -286,6 +286,7 @@ function RenameRemove({
 export function DeviceDetail({ id }: { readonly id: number }) {
   const { t } = useTranslation();
   const stored = useLive((s) => s.devices[id]);
+  const gateway = useLive((s) => s.gateways[id]);
   const shown = useRead("device.show", { device: id }, undefined);
   const device = stored ?? (shown.data?.ok === true ? shown.data.body.device : undefined);
   const current = shown.data?.ok === true ? shown.data.body.settings : undefined;
@@ -309,6 +310,7 @@ export function DeviceDetail({ id }: { readonly id: number }) {
         <Heading level={2}>{device.name}</Heading>
         <DeviceItemFacts
           device={device}
+          gateway={gateway}
           wifiDetails={wifiDetails}
           wifiNotJoined={usesWifi && wifiState === "notJoined"}
         />

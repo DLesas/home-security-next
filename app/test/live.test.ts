@@ -3,13 +3,14 @@
  * data with nothing secret in it.
  */
 import { describe, expect, test } from "bun:test";
-import type { DeviceObject, HubHello } from "@hsn/protocol/app";
+import type { DeviceObject, HubHello, NotificationObject } from "@hsn/protocol/app";
 import {
   applyEvent,
   applySnapshot,
   applyStatus,
   EMPTY_LIVE,
   type LiveState,
+  markRead,
 } from "../src/state/live";
 import { snapshotOf } from "./support/snapshots";
 
@@ -205,5 +206,33 @@ describe("the live store", () => {
   test("removal or no link empties what was shown", () => {
     const state = applyStatus(withSnapshot(), { kind: "removed" });
     expect(state).toEqual({ ...EMPTY_LIVE, connection: { kind: "removed" } });
+  });
+});
+
+describe("markRead", () => {
+  const unread = (seq: number): NotificationObject => ({
+    seq,
+    cause: seq,
+    kind: "alarm",
+    category: "alarm",
+    critical: true,
+    device: 2,
+    atMs: Date.UTC(2026, 11, 9, 10, 37),
+    clockOk: true,
+    delayed: false,
+    read: false,
+  });
+
+  test("marks only the seqs named, and makes the notifications list read again", () => {
+    const before: LiveState = { ...EMPTY_LIVE, notifications: [unread(5), unread(6)] };
+    const after = markRead(before, [6]);
+    expect(after.notifications.map((n) => [n.seq, n.read])).toEqual([
+      [5, false],
+      [6, true],
+    ]);
+    // The list's query is keyed on this counter: a row read by following its link must not
+    // still say "Not read" when the person comes back to the list.
+    expect(after.stale.notifications).toBe(before.stale.notifications + 1);
+    expect({ ...after.stale, notifications: 0 }).toEqual({ ...before.stale, notifications: 0 });
   });
 });
