@@ -368,6 +368,16 @@ On 0.1.6 the Hello reached the hub within 3 ms of the Identity in all five runs,
 
 **Browsers against this hub.** Safari on this Mac was linked as a new client and reconnected from a fresh page with one tab open (the wrapped key form, [K1-browser-key.md](K1-browser-key.md)).
 
+### Both boards on 0.1.6, and 30 sensor resets with the hub running (2026-12-09, afternoon)
+
+The sensor was unplugged and plugged in again, then flashed by cable with 0.1.6 (bench door option). The hub ran from `main` at `8c0231e`.
+
+**30 resets of the sensor, 50 to 110 s apart, over 42 minutes, with the door changing every 15 to 45 s.** Each reset was made through the cable's control lines (RTS held for 150 ms with DTR off), which needs no debug port. The hub recorded a Started with reset cause 11 after every one, each with fatal error 0. It recorded no `door_changes_missed`, no `door_state_unexpected` and no `sensor_silent` in that time. So a sensor that restarts without losing power raises no false record (fault 10's other half).
+
+**A fault this showed, fixed: on a Mac the hub did not open a board's port again after the board reset.** The port goes and comes back under the same name within a second or so. The hub reads the names in `/dev` every two seconds and scanned only when they changed, so it never saw the change, and `hsn usb list` lost the board until the hub restarted. Commit `8c0231e`: a port the hub had opened, found closed while its name is still there, is opened again, for at most five polls in a row. With the fix the hub gave Identify and got the sensor's Identity after each of the 30 resets. Linux and Windows learn of the change from the system and were not affected.
+
+**The hub stopped once without a record, and the cause is not known.** At 12:41 the sensor was plugged in again after the failed debug-port resets of the morning had left its port giving no Identity. The hub recorded the sensor's Started and nothing after it; it was found not running, with nothing on its error output, and its next start recorded a stop that was not clean. A second unplug and plug at 13:14, with the hub running the fix above, did no harm: the hub recorded the power-on Started and the Identity a second later.
+
 ## What these parts cannot test
 
 - Pairing and firmware transfer over Bluetooth (no display to show the code).
