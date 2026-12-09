@@ -56,7 +56,7 @@ void GatewayRole::on_transmit_request(const protocol::TransmitRequest& request,
     const std::uint32_t displaced_counter = queue_.entry(displaced).counter;
     counts_.displaced += 1;
     services_.log.add(now, device::LogLevel::warning, gateway_log::request_displaced,
-                      "request displaced", static_cast<std::int32_t>(displaced_counter));
+                      "tx displaced", static_cast<std::int32_t>(displaced_counter));
     answer(displaced_counter, protocol::TransmitOutcome::radio_busy, now, now);
     queue_.remove(displaced);
   }
@@ -131,7 +131,7 @@ bool GatewayRole::start_transmission(std::size_t index, device::Instant now) {
   if (admission.past_limit) {
     // Every packet past the legal hour is a warning (D111); the gateway calls the budget itself.
     services_.log.add(now, device::LogLevel::warning, device::log_code::airtime_past_limit,
-                      "past airtime limit", static_cast<std::int32_t>(entry.counter));
+                      "over airtime", static_cast<std::int32_t>(entry.counter));
   }
   const device::HalError error = services_.hal.radio.transmit(
       device::RadioChannel{device::kReplyFrequencyHz, entry.data_rate}, entry.power_dbm, packet);

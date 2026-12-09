@@ -43,6 +43,7 @@ import { settingsMessage } from "./settings.ts";
 import { resolveRequests } from "./transmit.ts";
 import type { GatewayEntry, GatewaysSlice, Session } from "./state.ts";
 import { safeSessionBinding, safeWelcomeBinding } from "../util/protocol-safe.ts";
+import { removingPacketRecord } from "../registry/view.ts";
 import { siteRow, wifiDetails, wifiRecord, wifiUpdateNeeded } from "../site/view.ts";
 
 type Hello = MessageOf<typeof MessageType.Hello>;
@@ -282,19 +283,26 @@ export function handleHello(
       const { slice: refd, ref } = ownRef(withGateway(slice, sealed.entry));
       if (removalKey !== undefined) {
         // Firmware accepts Removed only after Welcome, with the established session binding.
-        return then(
-          done(refd, [
-            ...deviceStateWrite(refd, sealed.entry, "now"),
-            ...sealed.writes,
-            {
-              kind: "send",
-              link,
-              bytes: sealed.bytes,
-              ref,
-              counters: [{ device: entry.device, counter: sealed.counter }],
-            },
-          ]),
-          (current) => sendRemoval(current, sealed.entry, session, ctx, removalKey),
+        return received(ctx, entry.device, hello, header.counter, kind, "event", "now").andThen(
+          (rx) =>
+            removingPacketRecord(ctx, entry.device, header.counter, rx.seq).andThen((mark) =>
+              then(
+                done(refd, [
+                  rx.record,
+                  mark,
+                  ...deviceStateWrite(refd, sealed.entry, "now"),
+                  ...sealed.writes,
+                  {
+                    kind: "send",
+                    link,
+                    bytes: sealed.bytes,
+                    ref,
+                    counters: [{ device: entry.device, counter: sealed.counter }],
+                  },
+                ]),
+                (current) => sendRemoval(current, sealed.entry, session, ctx, removalKey),
+              ),
+            ),
         );
       }
       const timed = setTimer(refd, {

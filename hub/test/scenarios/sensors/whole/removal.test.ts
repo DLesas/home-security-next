@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MessageType, SirenReportReason, TransmitWhen } from "@hsn/protocol";
 import { formatResult } from "../../../../cli/format.ts";
 import { DeviceState, PacketPath, TxOutcome } from "../../../../src/core/model/rows.ts";
+import { recordJson } from "../../../../src/shell/control/records.ts";
 import { doorOpen, heartbeat, MINUTE, RekeyHub, SECOND } from "./support.ts";
 
 /** Whether the old packet key is still available to the hub. */
@@ -21,6 +22,35 @@ function removedPackets(hub: RekeyHub, device: number) {
 }
 
 describe("pending device removal", () => {
+  test("hsn log shows an authenticated packet received during removal and marks it", async () => {
+    const hub = await RekeyHub.create();
+    const sensor = hub.members.sensors[0] ?? expect.unreachable("no sensor");
+    hub.radio(sensor.packet(heartbeat()));
+    expect(hub.command({ kind: "deviceRemove", name: sensor.name })?.ok).toBe(true);
+    const row =
+      hub.loop.state.registry.devices.get(sensor.id) ?? expect.unreachable("no sensor row");
+    expect(row.state).toBe(DeviceState.Removing);
+    const counter = sensor.counter;
+    const packet = sensor.packet(heartbeat());
+    hub.radio(packet);
+    hub.radio(packet);
+
+    expect(hub.store.writer.flush("log").isOk()).toBe(true);
+    const rx = hub.store.reader.query({ device: row.name, logKind: "rx" })._unsafeUnwrap();
+    expect(rx.map((record) => record.kind === "rx" && record.row.counter)).toEqual([
+      counter - 1,
+      counter,
+    ]);
+    const records = hub.store.reader.query({})._unsafeUnwrap();
+    const lines = formatResult({ kind: "log", records: records.map(recordJson) });
+    const markers = lines.filter((line) => line.includes("removing_packet"));
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toContain(`rx device ${sensor.id} (removing) #${counter}`);
+    expect(
+      lines.some((line) => line.includes(`rx device ${sensor.id} Heartbeat #${counter} `)),
+    ).toBe(true);
+  });
+
   test("answers a no-reply heartbeat at its scheduled moment and a door report immediately, without acting", async () => {
     const hub = await RekeyHub.create();
     const sensor = hub.members.sensors[0] ?? expect.unreachable("no sensor");
@@ -197,6 +227,7 @@ describe("pending device removal", () => {
     hub.input({ kind: "linkClosed", link, reason: "remote" });
     hub.command({ kind: "deviceRemove", name: gateway.name });
     expect(hasKey(hub, gateway.id)).toBe(true);
+    const firstRecord = hub.records.length;
     const before = gateway.took.length;
     hub.reconnectGateway();
     expect(gateway.took.slice(before).map((m) => m.type)).toEqual([
@@ -205,5 +236,18 @@ describe("pending device removal", () => {
     ]);
     expect(hub.decisions("device_told_removed", gateway.id)).toHaveLength(1);
     expect(hasKey(hub, gateway.id)).toBe(false);
+    const records = hub.records.slice(firstRecord);
+    const hello = records.find(
+      (record) =>
+        record.kind === "rx" &&
+        record.row.deviceId === gateway.id &&
+        record.row.type === MessageType.Hello,
+    );
+    if (hello?.kind !== "rx")
+      return expect.unreachable("missing receive record for the gateway's Hello");
+    const lines = formatResult({ kind: "log", records: records.map(recordJson) });
+    expect(lines.find((line) => line.includes("removing_packet"))).toContain(
+      `rx device ${gateway.id} (removing) #${hello.row.counter}, record ${hello.row.seq}`,
+    );
   });
 });

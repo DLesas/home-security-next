@@ -30,6 +30,25 @@ std::uint32_t occupy_radio(LinkSite& site, std::uint32_t tag) {
                                                 opaque_packet(0xB0, tag, 30), 0));
 }
 
+/** The first received log entry for this code, with its full text as sent. */
+std::string first_log_text(const LinkHub& hub, std::uint16_t code) {
+  for (const LinkHub::Got& got : hub.got(type::log_entries)) {
+    protocol::LogEntries entries;
+    REQUIRE(protocol::decode_body(view_of(got.body), entries) == protocol::Error::none);
+    protocol::LogEntryReader reader(entries.entries);
+    protocol::LogEntry entry;
+    while (reader.next(entry)) {
+      if (entry.code == code) {
+        return {entry.text.bytes.begin(), entry.text.bytes.end()};
+      }
+    }
+  }
+  return {};
+}
+
+// Converted to int32_t for the log, this counter needs ten digits and a minus sign.
+constexpr std::uint32_t kLongestLogCounter = 0x80000000u;
+
 TEST_CASE("GW2 a heartbeat reply goes at the fixed moment on the gateway's own clock (§7)") {
   Site site(gateway_mode());
   host::SimDevice& gateway = add_gateway(site, "gateway", {}, -300);
@@ -336,6 +355,7 @@ TEST_CASE("D111 past the full hour a siren command still goes after its gap; a r
   std::uint32_t reply = 0;
   const device::Instant full = at(seconds(3 + 10 * filling + 100));
   site.sim.schedule(full, [&]() {
+    site.hub.next_counter = kLongestLogCounter;
     for (int i = 0; i < 3; ++i) {
       urgent.push_back(site.hub.send_request(
           site.hub.request(protocol::TransmitWhen::as_soon_as_possible, 0, longest, 0,
@@ -371,6 +391,9 @@ TEST_CASE("D111 past the full hour a siren command still goes after its gap; a r
   // Each past the limit was logged as a warning.
   const auto codes = site.hub.log_codes();
   CHECK(std::count(codes.begin(), codes.end(), device::log_code::airtime_past_limit) == 3);
+  const auto text = first_log_text(site.hub, device::log_code::airtime_past_limit);
+  CHECK(text.size() <= device::kLogTextSize);
+  CHECK(text == "over airtime -2147483648");
 }
 
 TEST_CASE("§6 overload: a full queue and 12 more at once, 6 siren commands; one result each") {
@@ -381,6 +404,7 @@ TEST_CASE("§6 overload: a full queue and 12 more at once, 6 siren commands; one
   std::vector<std::uint32_t> counters;
   std::vector<bool> is_siren;
   site.sim.schedule(at(seconds(5)), [&]() {
+    site.hub.next_counter = kLongestLogCounter - kTransmitQueueSize;
     occupy_radio(site, 1);
     for (std::uint32_t i = 0; i < order.size(); ++i) {
       const bool siren = order[i] == 'S';
@@ -434,6 +458,9 @@ TEST_CASE("§6 overload: a full queue and 12 more at once, 6 siren commands; one
   CHECK(std::count(codes.begin(), codes.end(), roles::gateway::gateway_log::queue_full) == 6);
   CHECK(std::count(codes.begin(), codes.end(), roles::gateway::gateway_log::request_displaced) ==
         6);
+  const auto text = first_log_text(site.hub, roles::gateway::gateway_log::request_displaced);
+  CHECK(text.size() <= device::kLogTextSize);
+  CHECK(text == "tx displaced -2147483648");
 }
 
 }  // namespace

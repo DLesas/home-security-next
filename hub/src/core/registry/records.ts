@@ -11,6 +11,7 @@ import type { DeviceRow } from "../model/rows.ts";
 import type { Result } from "neverthrow";
 import type { CoreFault } from "../model/errors.ts";
 import type { Context } from "../model/handler.ts";
+import type { DeviceId, Seq } from "../model/ids.ts";
 import type { Internal } from "../model/messages.ts";
 import type { HubEventLevel } from "../model/rows.ts";
 import type { Durability } from "../model/store.ts";
@@ -50,6 +51,22 @@ export function hubEventRecord(ctx: Context, spec: HubEventSpec): Result<Interna
       },
     },
   }));
+}
+
+/** Marks a receive record made while the hub was still delivering Removed. */
+export function removingPacketRecord(
+  ctx: Context,
+  device: DeviceId,
+  counter: number,
+  received: Seq,
+): Result<Internal, CoreFault> {
+  return hubEventRecord(ctx, {
+    level: "info",
+    origin: "core/registry",
+    code: "removing_packet",
+    message: `rx device ${device} (removing) #${counter}, record ${received}`,
+    durability: "now",
+  });
 }
 
 /** A device state's name in records: `provisioning`, `paired`, `contacted`, `reset_by_owner`, `removed`, `left_behind`. */
