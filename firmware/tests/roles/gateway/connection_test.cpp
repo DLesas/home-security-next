@@ -72,6 +72,85 @@ TEST_CASE("FW8 GW4 every connection has a new random value and the settings vers
   CHECK(hub_got<protocol::Started>(site.hub, "gateway").size() == 2);
 }
 
+TEST_CASE("USB Identify sends Identity then Hello inside the USB retry gap") {
+  host::Simulation sim;
+  host::DeviceSpec spec;
+  spec.name = "gateway";
+  spec.role = gateway_role();
+  host::SimDevice& gateway = sim.add_device(spec);
+  const auto pairing = gateway_pairing();
+  host::provision(gateway.board(), pairing);
+  LinkHub old_hub(sim, gateway, pairing);
+  old_hub.attach(device::LinkKind::usb);
+  sim.run_until(at(seconds(1)));
+  const auto& state = gateway_of(gateway).state();
+  REQUIRE(state.connection.phase == ConnectionPhase::connected);
+  REQUIRE(state.connection.link == device::LinkKind::usb);
+
+  auto& wire = gateway.wire(device::LinkKind::usb);
+  wire.detach();
+  sim.run_until(at(seconds(2)));
+  REQUIRE(state.connection.phase == ConnectionPhase::awaiting_welcome);
+  REQUIRE(state.connection.link == device::LinkKind::usb);
+  const auto retry = state.timers.at(roles::gateway::GatewayTimer::usb_retry);
+  REQUIRE(retry == at(seconds(32)));
+  const auto& sent = gateway.board().usb.sent;
+  REQUIRE_FALSE(sent.empty());
+  const auto first_unanswered = sent.size() - 1;
+
+  sim.run_until(at(seconds(12)));
+  REQUIRE(state.connection.link == device::LinkKind::network);
+  REQUIRE(state.connection.phase == ConnectionPhase::connecting);
+  REQUIRE(sent.size() == first_unanswered + 5);
+  REQUIRE(sent.back().at == at(seconds(10)));
+
+  protocol::LogEntries entries;
+  gateway.services()->log.prepare(sim.now(), entries);
+  protocol::LogEntryReader reader(entries.entries);
+  protocol::LogEntry entry;
+  bool no_welcome = false;
+  while (reader.next(entry)) {
+    no_welcome = no_welcome || entry.code == roles::gateway::gateway_log::usb_no_welcome;
+  }
+  REQUIRE(no_welcome);
+  sim.run_until(at(seconds(13)));
+  REQUIRE(sim.now() < retry);
+  const auto before_identify = sent.size();
+
+  LinkHub new_hub(sim, gateway, pairing);
+  new_hub.attach(device::LinkKind::usb);
+  std::size_t buffered_hellos = 0;
+  SUBCASE("without buffered Hellos") {}
+  SUBCASE("with two buffered Hellos") {
+    buffered_hellos = 2;
+    // The real USB writer can deliver queued frames before the answer to Identify.
+    sim.schedule(at(milliseconds(13030)), [&] {
+      for (std::size_t i = 0; i < buffered_hellos; ++i) {
+        new_hub.link_packet(wire, sent[first_unanswered + i].packet);
+      }
+    });
+  }
+  new_hub.send_raw(Bytes{protocol::kSetupMarker, protocol::Identify::type});
+  sim.run_until(at(milliseconds(13100)));
+  REQUIRE(sent.size() > before_identify);
+  const auto& identity = sent[before_identify];
+  REQUIRE(identity.packet.size() >= 2);
+  CHECK(identity.packet[0] == protocol::kSetupMarker);
+  CHECK(identity.packet[1] == protocol::setup_type::identity);
+  const auto hellos = new_hub.got(type::hello);
+  REQUIRE(hellos.size() == buffered_hellos + 1);
+  REQUIRE(sent.size() > before_identify + 1);
+  CHECK(sent[before_identify + 1].packet == hellos.back().packet);
+  CHECK(sent[before_identify + 1].at == identity.at);
+  CHECK(state.connection.phase == ConnectionPhase::connected);
+  CHECK(state.connection.link == device::LinkKind::usb);
+  if (buffered_hellos != 0) {
+    const auto codes = new_hub.log_codes();
+    CHECK(std::find(codes.begin(), codes.end(), roles::gateway::gateway_log::hub_packet_refused) !=
+          codes.end());
+  }
+}
+
 TEST_CASE("USB Identify restarts an established USB session with a fresh hello") {
   host::Simulation sim;
   host::DeviceSpec spec;
@@ -85,11 +164,16 @@ TEST_CASE("USB Identify restarts an established USB session with a fresh hello")
   sim.run_until(at(milliseconds(500)));
   REQUIRE(hub.hellos == 1);
   const auto first = hub.gateway_random;
+  const auto& timers = gateway_of(gateway).state().timers;
+  const auto next_hello = timers.at(roles::gateway::GatewayTimer::usb_hello);
+  const auto window_end = timers.at(roles::gateway::GatewayTimer::usb_window);
   const Bytes identify{protocol::kSetupMarker, protocol::Identify::type};
   sim.schedule(at(milliseconds(500)), [&] { hub.send_raw(identify); });
   sim.run_until(at(milliseconds(750)));
   CHECK(hub.hellos == 1);
   CHECK(hub.gateway_random == first);
+  CHECK(timers.at(roles::gateway::GatewayTimer::usb_hello) == next_hello);
+  CHECK(timers.at(roles::gateway::GatewayTimer::usb_window) == window_end);
 
   sim.schedule(at(milliseconds(750)), [&] { hub.welcome(); });
   sim.run_until(at(seconds(1)));
@@ -132,6 +216,39 @@ TEST_CASE("USB Identify leaves an established Wi-Fi session alone") {
   CHECK(connection.phase == ConnectionPhase::connected);
   CHECK(connection.link == device::LinkKind::network);
   CHECK(connection.generation == generation);
+}
+
+TEST_CASE("USB Identify cannot flood Hellos when there is no session") {
+  LinkSite site;
+  site.hub.auto_welcome = false;
+  // The Wi-Fi Welcome times out halfway through the burst, cancelling the first USB probe.
+  const auto burst = at(milliseconds(9600));
+  site.sim.run_until(burst);
+  const auto& state = gateway_of(site.gateway).state();
+  REQUIRE(state.connection.phase == ConnectionPhase::awaiting_welcome);
+  REQUIRE(state.connection.link == device::LinkKind::network);
+
+  LinkHub usb(site.sim, site.gateway, gateway_pairing());
+  usb.auto_welcome = false;
+  usb.attach(device::LinkKind::usb);
+  const Bytes identify{protocol::kSetupMarker, protocol::Identify::type};
+  for (int i = 0; i < 20; ++i) {
+    site.sim.schedule(burst + milliseconds(50 * i), [&] { usb.send_raw(identify); });
+  }
+  site.sim.run_until(burst + seconds(1));
+  CHECK(state.connection.phase == ConnectionPhase::idle);
+  CHECK_FALSE(state.connection.probing);
+  CHECK(usb.hellos == 1);
+  CHECK(site.gateway.board().usb.sent.size() == 21);  // All 20 Identity replies and one Hello.
+  const auto retry = burst + milliseconds(25) + seconds(30);
+  CHECK(state.timers.at(roles::gateway::GatewayTimer::usb_retry) == retry);
+
+  // Another Identify after the Hello interval still cannot advance this retry.
+  site.sim.schedule(burst + seconds(3), [&] { usb.send_raw(identify); });
+  site.sim.run_until(retry);
+  CHECK(usb.hellos == 1);
+  site.sim.run_until(retry + milliseconds(25));
+  CHECK(usb.hellos == 2);
 }
 
 TEST_CASE("GW8 the network link is asked for the paired hub, network and password") {
