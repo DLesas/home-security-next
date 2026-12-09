@@ -31,6 +31,7 @@ import type { Arrival, Internal, RejectSource, HeardCopy as CopyHeard } from "..
 import { DeviceState, PacketPath, type RxRow } from "../model/rows.ts";
 import type { Durability } from "../model/store.ts";
 import { type Mono, monoAfterMs, msBetween } from "../model/time.ts";
+import { removingPacketRecord } from "../registry/view.ts";
 import { safeEncodeMessage } from "../util/protocol-safe.ts";
 import { decisionMessage, orFault, recordMessage } from "../sensors/view.ts";
 import { slotEstimates } from "../slots/view.ts";
@@ -408,7 +409,7 @@ function onAccepted(
   );
 }
 
-/** Accepts only replay bookkeeping and delivery of Removed for a device retired from the alarm. */
+/** Records removal traffic, updates replay bookkeeping and delivers it only to removal handlers. */
 function onRemoving(
   slice: IntakeSlice,
   verdict: Extract<Verdict, { kind: "accepted" | "oldKey" }>,
@@ -432,13 +433,32 @@ function onRemoving(
       : verdict.switched || slice.switched.has(device)
         ? "next"
         : undefined;
-  return ok({
-    slice: next,
-    out: [
-      ...stateWrite({ ...ctx.view, intake: next }, device, "now"),
-      { kind: "removingPacket", device, counter, message, arrival, keyUsed },
-    ],
-  });
+  return orFault(ctx, safeEncodeMessage(message)).andThen((plaintext) =>
+    ctx.records.take().andThen((seq) =>
+      removingPacketRecord(ctx, device, counter, seq).map((mark): Handled<"intake"> => ({
+        slice: next,
+        out: [
+          recordMessage("now", {
+            kind: "rx",
+            table: rxTableOf(message),
+            row: rxRow(
+              ctx,
+              seq,
+              device,
+              message.type,
+              counter,
+              arrival,
+              plaintext.slice(1),
+              verdict.kind === "oldKey",
+            ),
+          }),
+          mark,
+          ...stateWrite({ ...ctx.view, intake: next }, device, "now"),
+          { kind: "removingPacket", device, counter, message, arrival, keyUsed },
+        ],
+      })),
+    ),
+  );
 }
 
 /** The device switched to its new key in this run: its key change is over (D141). */
