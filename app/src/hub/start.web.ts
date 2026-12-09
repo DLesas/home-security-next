@@ -8,6 +8,7 @@
  * (`src/entry.ts` imports this first), and kept here, in memory only, until the root layout links
  * with it.
  */
+import "../platform/zod-csp.web";
 import { APP_PROTO_LATEST } from "@hsn/protocol/app";
 import { createHubClient, type HubClientDeps } from "./client";
 import { takeCodeFromAddress } from "./fragment";

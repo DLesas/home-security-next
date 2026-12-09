@@ -8,6 +8,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { type Harness, startHarness } from "./support/harness.ts";
 
+type WindowWithCspRefusals = Window & { cspRefusals?: string[] };
+
 /** Each route and its title (`app/locales/en/common.json`, `screens`); Home's is its state. */
 const ROUTES: readonly (readonly [path: string, title: string])[] = [
   ["/", "Disarmed"],
@@ -38,6 +40,14 @@ let problems: string[] = [];
 test.beforeAll(async ({ browser }) => {
   harness = await startHarness();
   context = await browser.newContext();
+  // The page reports CSP violations even when Playwright does not relay a console error.
+  await context.addInitScript(() => {
+    const refusals: string[] = [];
+    (window as WindowWithCspRefusals).cspRefusals = refusals;
+    document.addEventListener("securitypolicyviolation", (event) => {
+      refusals.push(event.effectiveDirective);
+    });
+  });
   page = await context.newPage();
   page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
   page.on("console", (message) => {
@@ -61,6 +71,10 @@ async function load(path: string, title: string, timeout = 20_000): Promise<void
   await page.waitForFunction(() => document.getAnimations().length === 0);
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
+  expect(
+    await page.evaluate(() => (window as WindowWithCspRefusals).cspRefusals),
+    "browser-reported CSP violations",
+  ).toEqual([]);
   expect(problems).toEqual([]);
 }
 
