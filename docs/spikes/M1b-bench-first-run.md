@@ -342,6 +342,32 @@ Both boards were flashed by cable with 0.1.5 built from `main` at `51d9117`: the
 
 **Not tried:** the siren, a real Wi-Fi network (so no update was fetched), and reading a saved Wi-Fi password from the hub computer, which waits for the trial on a Windows PC.
 
+### Hub stopped for 95 minutes, the gateway's first Hello, and a reset loop that failed (2026-12-09)
+
+The hub ran from `main`. The sensor stayed on 0.1.5 with the bench door option. Times are UTC.
+
+**Fault 3 (a gateway that answers nothing after the hub was away) was not reproduced.** It had been seen again on 2026-12-07. The hub was stopped from 10:24:31 to 11:59:46 with both boards plugged in throughout. The gateway gave its Identity within 6 s of the start and had a session about 22 s after it, after one `no usb welcome` round. The cause of fault 3 is still unknown.
+
+**The gateway's first Hello came late; fixed in 0.1.6.** A gateway that had given up on the cable sent Hello only in a 10 s window every 30 s, so a hub that started between windows waited up to 30 s. Merge `209195c`: an Identify from the hub starts a Hello window at once when the gateway has no session, at most once in 30 s. The gateway was flashed by cable with 0.1.6 built from that commit. Time from the hub's start to `session yes` in `hsn status`, after the hub had been stopped for the time given:
+
+| Gateway firmware | Hub stopped for | Session after |
+| --- | --- | --- |
+| 0.1.5 | 60 s | 30.7 s |
+| 0.1.5 | 45 s | 1.9 s |
+| 0.1.6 | 45 s | 0.6 s |
+| 0.1.6 | 60 s | 4.2 s |
+| 0.1.6 | 75 s | 3.6 s |
+| 0.1.6 | 90 s | 6.4 s |
+| 0.1.6 | 105 s | 30.3 s |
+
+On 0.1.6 the Hello reached the hub within 3 ms of the Identity in all five runs, and the Welcome and settings went out in the same millisecond. The rest of each time is the wait for the gateway's next packet, which is what proves the session to the hub: a sensor packet it forwards, or its own status every 30 s. The 30.3 s run had no sensor packet in that time. A gateway that sent its status straight after a Welcome would remove the wait; nothing depends on it, because any sensor packet does the same.
+
+**Missed door changes across these restarts.** The door changed every 15 to 45 s throughout. The 95-minute stop gave one `door_changes_missed` with 95 changes. Four of the short stops gave one with 1 or 2 changes, each with a window inside the time the hub was stopped; the other stops gave none. These sizes fit the stops, so none looks like the false record that merge `640d034` removed, but the true number of changes in each stop was not counted separately.
+
+**A loop of 30 sensor resets through the debug port did not run.** Two resets happened. At the second, OpenOCD timed out waiting for the processor to halt, and from the third on it could not open the board's USB interface (`LIBUSB_ERROR_IO`). The sensor went on working over the radio, but its cable port has given no Identity since. It needs to be unplugged and plugged in again. Neither of the two resets raised `door_changes_missed` or `door_state_unexpected`. The first reported reset cause 4 with a fatal error code, at the moment of the debug reset; this was not looked into.
+
+**Browsers against this hub.** Safari on this Mac was linked as a new client and reconnected from a fresh page with one tab open (the wrapped key form, [K1-browser-key.md](K1-browser-key.md)).
+
 ## What these parts cannot test
 
 - Pairing and firmware transfer over Bluetooth (no display to show the code).
