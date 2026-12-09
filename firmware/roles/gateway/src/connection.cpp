@@ -119,9 +119,12 @@ void GatewayRole::start_usb_probe(device::Instant now) {
   if (connection.link == device::LinkKind::usb && connection.phase != ConnectionPhase::idle) {
     return;
   }
-  state_.timers.arm(GatewayTimer::usb_retry, now + kUsbRetryInterval);
   device::Link* usb = link(device::LinkKind::usb);
-  if (usb == nullptr || connection.probing || !io_.usb_host()) {
+  const bool can_probe = usb != nullptr && !connection.probing && io_.usb_host();
+  if (can_probe || !state_.timers.armed(GatewayTimer::usb_retry)) {
+    state_.timers.arm(GatewayTimer::usb_retry, now + kUsbRetryInterval);
+  }
+  if (!can_probe) {
     return;
   }
   connection.probing = true;
@@ -140,6 +143,9 @@ void GatewayRole::send_usb_hello(device::SessionState& session, device::Instant 
   send_hello(device::LinkKind::usb, session, now);
   // Every 2 s while the window is open (protocol section 10).
   const device::Instant next = now + kUsbHelloInterval;
+  if (next_identify_probe_at_ < next) {
+    next_identify_probe_at_ = next;
+  }
   if (next < state_.timers.at(GatewayTimer::usb_window)) {
     state_.timers.arm(GatewayTimer::usb_hello, next);
   }

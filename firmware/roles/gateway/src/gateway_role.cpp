@@ -27,6 +27,7 @@ void GatewayRole::boot(device::Instant now) {
   // Nothing retained is of value: every boot starts afresh with a new connection (design
   // section 7), whatever the retained block held.
   state_ = GatewayState{};
+  next_identify_probe_at_ = now;
   static_cast<void>(queue_.clear());
   const device::HalError loaded = stored_settings_.load();
   if (loaded == device::HalError::none) {
@@ -56,9 +57,17 @@ void GatewayRole::handle(const device::Event& event) {
       event.link.link == device::LinkKind::usb && event.link.packet.size() == 2 &&
       event.link.packet[0] == protocol::kSetupMarker &&
       event.link.packet[1] == protocol::Identify::type) {
-    if (session_open() && state_.connection.link == device::LinkKind::usb) {
-      end_connection(now);
-      start_usb_attempt(now);
+    if (session_open()) {
+      if (state_.connection.link == device::LinkKind::usb) {
+        end_connection(now);
+        start_usb_attempt(now);
+      }
+    } else if (!state_.connection.probing && now >= next_identify_probe_at_) {
+      start_usb_probe(now);
+      if (state_.connection.probing) {
+        // Keep Identify from starting more windows even if a Wi-Fi failure cancels this one.
+        next_identify_probe_at_ = now + kUsbRetryInterval;
+      }
     }
     return;
   }

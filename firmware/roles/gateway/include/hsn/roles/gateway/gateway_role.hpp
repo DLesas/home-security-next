@@ -324,6 +324,8 @@ private:
   device::Record<HeldSettings> stored_settings_;
   /** Room for one sealed packet to the hub. */
   std::array<std::uint8_t, protocol::kMaxLinkPacketSize> out_{};
+  /** Earliest USB probe triggered by Identify, carried across connection failures. */
+  device::Instant next_identify_probe_at_;
 
   // RAM only, for this boot: updates and the key change.
   /** The gateway's own refusal of an offer (off mains), until it has gone. */
