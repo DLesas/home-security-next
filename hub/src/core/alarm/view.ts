@@ -29,6 +29,7 @@ export {
 } from "./plan.ts";
 export { actorText } from "./out.ts";
 export { DOORS_OPEN_MESSAGE } from "./commands.ts";
+export { coldStarted } from "./state.ts";
 
 /**
  * What an arming request will do, as the alarm will do it in this step (`plan.ts`): the layout

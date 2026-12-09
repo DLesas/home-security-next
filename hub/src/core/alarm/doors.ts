@@ -22,12 +22,7 @@ import {
 import { addTrigger, type SirenSource, waitForClose } from "./alarm.ts";
 import { setArm } from "./arm-state.ts";
 import { type Changing, decide, then, unchanged, writeNow } from "./out.ts";
-import {
-  type AlarmSlice,
-  type Countdown,
-  RESET_CAUSE_POWER_ON,
-  type SensorArming,
-} from "./state.ts";
+import { type AlarmSlice, coldStarted, type Countdown, type SensorArming } from "./state.ts";
 import { afterSeconds, secondsUntil } from "./time.ts";
 
 type Accepted = Extract<DomainMessage, { readonly kind: "accepted" }>;
@@ -98,11 +93,7 @@ export function onSensorPacket(slice: AlarmSlice, ctx: Context, accepted: Accept
   const arming = slice.sensors.get(accepted.device);
   if (arming === undefined) return unchanged(slice);
   const { message, newest } = accepted;
-  if (
-    newest &&
-    message.type === MessageType.Started &&
-    (message.settingsVersion === 0 || message.resetCause === RESET_CAUSE_POWER_ON)
-  ) {
+  if (newest && coldStarted(message)) {
     // Started carries no count. Keep the last door state until a status gives us a new baseline.
     const heard = { ...arming, door: { open: arming.door?.open, changeCount: undefined } };
     return unchanged(withSensor(slice, accepted.device, heard, ctx.now.wall));

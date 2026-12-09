@@ -175,6 +175,41 @@ describe("start and heartbeats", () => {
   });
 });
 
+describe("restarts (§6, Started)", () => {
+  /** A sensor given settings version 2 by its first Started's reply, with two door changes. */
+  function settled(): ScriptedSensor {
+    const s = sensor();
+    s.door(mono(30 * S), true);
+    s.door(mono(40 * S), false);
+    run(s, 60 * S, (t, m, counter) => {
+      if (m.type !== MessageType.Heartbeat) s.hear(reply(counter), 5, mono(t.end + 100_000));
+    });
+    return s;
+  }
+
+  test.each([
+    ["a power loss", "powerLoss", { resetCause: 1, settingsVersion: 0 }, 0],
+    ["a reset", "reset", { resetCause: 3, settingsVersion: 2 }, 2],
+  ] as const)(
+    "after %s: Started, then a status with what it kept",
+    (_name, how, started, count) => {
+      const s = settled();
+      const before = run(s, 60 * S).at(-1)?.counter ?? 0;
+      s.restart(mono(100 * S), how);
+      const sent = run(s, 20 * 60 * S, (t, m, counter) => {
+        if (m.type === MessageType.Started) s.hear(reply(counter), 5, mono(t.end + 100_000));
+      });
+      expect(sent[0]?.message).toMatchObject({ type: MessageType.Started, ...started });
+      expect(sent[0]?.t.start).toBe(mono(100 * S));
+      const beat = sent.find((x) => x.message.type === MessageType.Heartbeat)?.message;
+      expect(beat).toMatchObject({ settingsVersion: 2, doorChangeCount: count });
+      // Its counters only go up; after a power loss, from the next saved resume point.
+      expect(sent.every((x) => x.counter > before)).toBe(true);
+      if (how === "powerLoss") expect(sent[0]?.counter).toBe(128);
+    },
+  );
+});
+
 describe("door reports (§7, No reply from the hub)", () => {
   test("go at once with their age, retried about 2, 5, 10 s then every 60 s with an extra wait, for 10 minutes", () => {
     const s = sensor();
