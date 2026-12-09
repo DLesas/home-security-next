@@ -698,20 +698,21 @@ describe("unread, delayed and a restart (section 7, D102)", () => {
     const first = notifications(runner.run(decisionRecord("battery_low")))[0]?.row.seq ?? 0;
     runner.at(30 * SECOND_US);
     runner.run(decisionRecord("tamper_opened"));
-    const now = WALL0 + 61_000;
     expect(
-      unreadFor(viewOf(runner), ANNA, WALL0, DEFAULT_RULES, now).map((o) => [o.kind, o.delayed]),
+      unreadFor(viewOf(runner), ANNA, WALL0, DEFAULT_RULES).map((o) => [o.kind, o.delayed]),
     ).toEqual([
-      ["battery_low", true],
+      ["battery_low", false],
       ["tamper_opened", false],
     ]);
     runner.run(op("notifications.read", { seqs: [first] }, ANNA, ANNA_PHONE));
-    expect(unreadFor(viewOf(runner), ANNA, WALL0).map((o) => o.kind)).toEqual(["tamper_opened"]);
-    expect(unreadFor(viewOf(runner), BEN, WALL0).map((o) => o.kind)).toEqual([
+    expect(unreadFor(viewOf(runner), ANNA, WALL0, DEFAULT_RULES).map((o) => o.kind)).toEqual([
+      "tamper_opened",
+    ]);
+    expect(unreadFor(viewOf(runner), BEN, WALL0, DEFAULT_RULES).map((o) => o.kind)).toEqual([
       "battery_low",
       "tamper_opened",
     ]);
-    expect(unreadFor(viewOf(runner), ANNA, WALL0 + 31_000)).toEqual([]);
+    expect(unreadFor(viewOf(runner), ANNA, WALL0 + 31_000, DEFAULT_RULES)).toEqual([]);
   });
 
   test("older than 7 days is dropped as new ones come", () => {
@@ -734,8 +735,10 @@ describe("unread, delayed and a restart (section 7, D102)", () => {
     );
     const after = notify({ notifications: rows, reads });
     const viewAfter = { ...after.view, notify: after.slice };
-    expect(unreadFor(viewAfter, ANNA, WALL0).map((o) => o.kind)).toEqual(["tamper_opened"]);
-    expect(unreadFor(viewAfter, BEN, WALL0).map((o) => o.kind)).toEqual([
+    expect(unreadFor(viewAfter, ANNA, WALL0, DEFAULT_RULES).map((o) => o.kind)).toEqual([
+      "tamper_opened",
+    ]);
+    expect(unreadFor(viewAfter, BEN, WALL0, DEFAULT_RULES).map((o) => o.kind)).toEqual([
       "battery_low",
       "tamper_opened",
     ]);
@@ -765,7 +768,9 @@ describe("what is raised before any session: a restore, a healthy update, a roll
     // To manage system only: Anna, not Ben.
     expect(rows.map((r) => recipientsOf(r))).toEqual([[ANNA], [ANNA], [ANNA]]);
     const kindsFor = (runner: Runner<"notify">, person: PersonId) =>
-      unreadFor({ ...runner.view, notify: runner.slice }, person, WALL0).map((o) => o.kind);
+      unreadFor({ ...runner.view, notify: runner.slice }, person, WALL0, DEFAULT_RULES).map(
+        (o) => o.kind,
+      );
     expect(kindsFor(before, ANNA)).toEqual([...kinds]);
     expect(kindsFor(before, BEN)).toEqual([]);
     // A restart before anyone connects: the snapshot brings them back, still unread.
@@ -808,7 +813,9 @@ describe('a restore waiting (section 9, "A swap that did not happen")', () => {
     };
   };
   const unreadKinds = (runner: Runner<"notify">) =>
-    unreadFor({ ...runner.view, notify: runner.slice }, ANNA, WALL0).map((o) => o.kind);
+    unreadFor({ ...runner.view, notify: runner.slice }, ANNA, WALL0, DEFAULT_RULES).map(
+      (o) => o.kind,
+    );
 
   test("one critical notification, written now, to manage system, with the reason", () => {
     const runner = notify({
@@ -1149,7 +1156,7 @@ describe("happenedAtMs (D102), for version 2 only", () => {
       expect(happenedAtFor(view, lateSeq ?? 0)).toBe(LATE_MS);
       expect(happenedAtFor(view, onTimeSeq ?? 0)).toBe(null);
       expect(happenedAtFor(view, 12_345)).toBeUndefined();
-      const snapshot = asVersion2(view, unreadFor(view, ANNA, WALL0, DEFAULT_RULES, WALL0));
+      const snapshot = asVersion2(view, unreadFor(view, ANNA, WALL0, DEFAULT_RULES));
       const listed = asVersion2(
         view,
         listedIn(r.run(op("notifications.list", { limit: 10 }, ANNA, ANNA_LAPTOP))),
@@ -1173,7 +1180,7 @@ describe("happenedAtMs (D102), for version 2 only", () => {
     const view = viewOfRunner(runner);
     const objects = [
       ...raisedMessages(out).map((m) => m.notification),
-      ...unreadFor(view, ANNA, WALL0, DEFAULT_RULES, WALL0),
+      ...unreadFor(view, ANNA, WALL0, DEFAULT_RULES),
       ...listedIn(runner.run(op("notifications.list", { limit: 10 }, ANNA, ANNA_LAPTOP))),
     ];
     expect(objects).toHaveLength(3);
@@ -1209,7 +1216,7 @@ describe("happenedAtMs (D102), for version 2 only", () => {
       },
     ]);
     const view = viewOfRunner(runner);
-    expect(unreadFor(view, ANNA, WALL0, DEFAULT_RULES, WALL0)).toEqual([expected]);
+    expect(unreadFor(view, ANNA, WALL0, DEFAULT_RULES)).toEqual([expected]);
     expect(
       listedIn(runner.run(op("notifications.list", { limit: 10 }, ANNA, ANNA_LAPTOP))),
     ).toEqual([expected]);

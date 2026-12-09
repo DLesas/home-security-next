@@ -16,8 +16,8 @@ import type { HubRules } from "../model/rules.ts";
 import type { HubState } from "../model/state.ts";
 import {
   categoriesOf,
+  delayedWhenRaised,
   happenedAtMsOf,
-  isDelayed,
   isForPerson,
   notificationObject,
 } from "./deliver.ts";
@@ -31,28 +31,21 @@ export function notifySlice(view: HubState): NotifySlice {
 
 /**
  * A person's unread notifications raised at or after `sinceMs` (the last 7 days ‡ for a snapshot),
- * oldest first; `person` null for the console, which sees every one. With `nowMs`, one raised
- * more than 60 s ‡ before it is marked `delayed` (D102's rule).
+ * oldest first; `person` null for the console, which sees every one. The `delayed` flag describes
+ * when the notification was raised relative to its event (D102).
  */
 export function unreadFor(
   view: HubState,
   person: PersonId | null,
   sinceMs: number,
-  rules?: HubRules,
-  nowMs?: number,
+  rules: HubRules,
 ): readonly NotificationObject[] {
   return view.notify.notifications
     .filter(
       (raised) =>
         raised.row.atMs >= sinceMs && isForPerson(raised, person) && !readBy(view, raised, person),
     )
-    .map((raised) =>
-      notificationObject(
-        raised,
-        false,
-        rules !== undefined && nowMs !== undefined && isDelayed(rules, raised, nowMs),
-      ),
-    );
+    .map((raised) => notificationObject(raised, false, delayedWhenRaised(rules, raised)));
 }
 
 /**

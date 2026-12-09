@@ -319,7 +319,7 @@ export function snapshotObject(
     })),
     alarm: alarmObject(view, actor, now),
     siteMove: siteMoveObject(view),
-    notifications: unreadFor(view, person, since, deps.rules, now.wall),
+    notifications: unreadFor(view, person, since, deps.rules),
     ...configurationFor(view, actor),
     notificationPrefs: prefsOfActor(view, actor),
   };
