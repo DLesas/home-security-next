@@ -342,7 +342,11 @@ void EspWaiter::log_losses(device::Instant now) {
   const auto bluetooth = bluetooth_.slots().dropped();
   const std::uint32_t queue = queue_.dropped();
   if (usb != usb_dropped_ || network != network_dropped_ || bluetooth != bluetooth_dropped_) {
-    log_->add(now, device::LogLevel::warning, platform_log::link_overflow, "link rx dropped",
+    constexpr char kLinkDropText[] = "link rx lost";
+    // The label's terminating byte accounts for the space before the signed count.
+    static_assert(sizeof(kLinkDropText) + sizeof("-2147483648") - 1 <= device::kLogTextSize,
+                  "the link drop count must fit in the log text");
+    log_->add(now, device::LogLevel::warning, platform_log::link_overflow, kLinkDropText,
               static_cast<std::int32_t>(usb + network + bluetooth));
     usb_dropped_ = usb;
     network_dropped_ = network;
