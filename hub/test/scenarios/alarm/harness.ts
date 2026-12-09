@@ -138,13 +138,14 @@ export interface HomeOptions {
   readonly anna?: { readonly userManagement: boolean; readonly manages: readonly string[] };
   /**
    * Schedule entries, each naming a mode or group by id or a sensor by name: turned off unless
-   * `enabled`, every day at `at` (minutes after midnight, UTC; 22:00 by default). With one turned
-   * on, the World computes next times with the real calendar, in UTC.
+   * `enabled`, every day at `at` (minutes after midnight, UTC; 22:00 by default). Groups and
+   * sensors default to arm. With an entry on, the World computes times with the real calendar.
    */
   readonly schedules?: readonly ((
     | { readonly id: number; readonly mode: number }
-    | { readonly id: number; readonly group: number }
-    | { readonly id: number; readonly sensor: string }
+    | ({ readonly id: number; readonly action?: typeof ScheduleAction.Disarm } & (
+        { readonly group: number } | { readonly sensor: string }
+      ))
   ) & { readonly enabled?: boolean; readonly at?: number })[];
 }
 
@@ -370,7 +371,7 @@ export class Home {
       schedules: (this.options.schedules ?? []).map((entry) => ({
         id: scheduleId(entry.id),
         name: `entry ${entry.id}`,
-        action: "mode" in entry ? ScheduleAction.SwitchMode : ScheduleAction.Arm,
+        action: "mode" in entry ? ScheduleAction.SwitchMode : (entry.action ?? ScheduleAction.Arm),
         modeId: "mode" in entry ? modeId(entry.mode) : null,
         groupId: "group" in entry ? groupId(entry.group) : null,
         sensorId: "sensor" in entry ? this.sensor(entry.sensor) : null,
