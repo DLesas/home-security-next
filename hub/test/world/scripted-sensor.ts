@@ -64,6 +64,17 @@ const KEPT_COUNTERS = 16;
 const PPM_PER_UNIT = 10;
 /** Sensors save a resume point every 64 packets (§4); after pairing they start from one step. */
 const SENSOR_STEP = 64;
+/** ESP-IDF's reset causes Started carries (§6): power-on, and a software restart. */
+const RESET_CAUSE_POWER_ON = 1;
+const RESET_CAUSE_SOFTWARE = 3;
+
+/**
+ * How a sensor restarts (§6, Started; firmware-design.md section 5): `powerLoss` loses its retained
+ * memory (settings version, armed state and door change count start again from nothing, and its
+ * counter from its saved resume point); `reset` keeps it. Either way it is a start-up: it loses
+ * its slot and sends Started.
+ */
+export type SensorRestart = "powerLoss" | "reset";
 
 /** One packet on the air. */
 export interface Transmission {
@@ -92,6 +103,19 @@ export interface ScriptedSensorOptions {
 }
 
 type Kind = "heartbeat" | "door" | "started";
+
+/** The settings a sensor holds before the hub gives any (version 0, §6). */
+function noSettings(rate: number): Held {
+  return {
+    version: 0,
+    countdownS: DEFAULT_COUNTDOWN_S,
+    units: DEFAULT_UNITS,
+    linkCheckEvery: DEFAULT_LINK_CHECK,
+    sendRate: rate,
+    replyRate: rate,
+    correctionUnits: 0,
+  };
+}
 
 /** Settings as the latest reply gave them (§6). */
 interface Held {
@@ -145,6 +169,8 @@ export class ScriptedSensor {
   batteryCode = 120;
   #counter = SENSOR_STEP;
   #started = false;
+  #resetCause = RESET_CAUSE_POWER_ON;
+  readonly #restartScript: { at: Mono; how: SensorRestart }[] = [];
   #planned: Mono;
   #heartbeatsSinceCheck = 0;
   /** The packet whose reply is being listened for, and the window. */
@@ -173,15 +199,7 @@ export class ScriptedSensor {
 
   constructor(options: ScriptedSensorOptions) {
     this.options = options;
-    this.held = {
-      version: options.version ?? 0,
-      countdownS: DEFAULT_COUNTDOWN_S,
-      units: DEFAULT_UNITS,
-      linkCheckEvery: DEFAULT_LINK_CHECK,
-      sendRate: options.rate,
-      replyRate: options.rate,
-      correctionUnits: 0,
-    };
+    this.held = { ...noSettings(options.rate), version: options.version ?? 0 };
     this.armed = options.armed ?? false;
     this.channel = options.channel;
     this.next = undefined;
@@ -192,6 +210,39 @@ export class ScriptedSensor {
   door(at: Mono, open: boolean): void {
     this.#doorScript.push({ at, open });
     this.#doorScript.sort((a, b) => a.at - b.at);
+  }
+
+  /** The sensor restarts at `at` (in true time), as `how` says. */
+  restart(at: Mono, how: SensorRestart): void {
+    this.#restartScript.push({ at, how });
+    this.#restartScript.sort((a, b) => a.at - b.at);
+  }
+
+  /** A start-up now: what `how` keeps, a lost slot, nothing in flight, and Started to send. */
+  #restartNow(now: Mono, how: SensorRestart): void {
+    if (how === "powerLoss") {
+      this.held = noSettings(this.options.rate);
+      this.armed = false;
+      this.changeCount = 0;
+      this.channel = this.options.channel;
+      this.next = undefined;
+      this.localAlarmSounded = false;
+      this.#kept = [];
+      // The counter goes on from the resume point saved in flash, past every counter used (§4).
+      this.#counter = (Math.floor(this.#counter / SENSOR_STEP) + 1) * SENSOR_STEP;
+      this.#heartbeatsSinceCheck = 0;
+    }
+    this.#resetCause = how === "powerLoss" ? RESET_CAUSE_POWER_ON : RESET_CAUSE_SOFTWARE;
+    this.buzzing = false;
+    this.#countdownUntil = undefined;
+    this.misses = 0;
+    this.listenAtSendRate = false;
+    this.slotted = false;
+    this.#useNext = false;
+    this.#listening = undefined;
+    this.#started = true;
+    this.#planned = instant(now + this.#jittered());
+    this.#exchange = { kind: "started", origin: now, attempt: 0, next: now };
   }
 
   /** The heartbeat interval at its rate (§7: at least 3 minutes at SF11, 5 at SF12), in true µs. */
@@ -220,6 +271,7 @@ export class ScriptedSensor {
       listening,
       report === undefined || listening === undefined ? report : Math.max(report, listening),
       this.#doorScript[0]?.at,
+      this.#restartScript[0]?.at,
     ].filter((t): t is Mono => t !== undefined);
     return times.length === 0 ? undefined : instant(Math.min(...times));
   }
@@ -231,6 +283,10 @@ export class ScriptedSensor {
       this.#started = true;
       this.#planned = instant(now + this.#jittered());
       this.#exchange = { kind: "started", origin: now, attempt: 0, next: now };
+    }
+    while (this.#restartScript[0] !== undefined && this.#restartScript[0].at <= now) {
+      const restart = this.#restartScript.shift();
+      if (restart !== undefined) this.#restartNow(now, restart.how);
     }
     while (this.#doorScript[0] !== undefined && this.#doorScript[0].at <= now) {
       const change = this.#doorScript.shift();
@@ -364,7 +420,7 @@ export class ScriptedSensor {
           type: MessageType.Started,
           role: 1,
           firmwareVersion: { major: 1, minor: 0, patch: 0 },
-          resetCause: 1,
+          resetCause: this.#resetCause,
           lastFatalError: 0,
           settingsVersion: this.held.version,
         },
