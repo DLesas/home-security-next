@@ -43,9 +43,21 @@ So in Safari the design's direct form does not work, and the second result above
 
 With the fix, the app's browser tests (`app/e2e/`) pass in WebKit 27.2: 40 passed, 1 skipped (a Chromium-only test that makes Chromium fail as Safari does, which runs in the hosted Edge job).
 
+## Firefox, 9 December 2026
+
+Run by an engineer in Playwright's Firefox 159.0 (build 1572) on the owner's Mac, on the test harness's console page. Stock Firefox was not run.
+
+| Check | Firefox 159.0 |
+| --- | --- |
+| A non-extractable X25519 `CryptoKey` put into IndexedDB and read back after a reload | pass: still non-extractable, `deriveBits` gives 32 bytes that agree with the other side |
+| A non-extractable AES-GCM 256 `CryptoKey` put and read back after a reload; wrapping and opening an X25519 key with it | pass |
+| Secure context, `crypto.subtle`, `navigator.locks`, `BroadcastChannel` | present |
+
+So Firefox keeps the key in the direct form, as Chrome does. The app's browser tests pass in it: 40 passed, 1 skipped (the Chromium-only test). The first run failed on every route for a cause that was not Firefox's: a library the app uses (Zod) tried `new Function` at startup, which the content security policy refuses. Chrome and WebKit raised the same refusal without it reaching the tests; the app now turns that attempt off (`app/src/platform/zod-csp.web.ts`), and the route tests now fail on any refusal the browser reports, in every engine.
+
 ## Not checked
 
-- Safari itself (its engine was run, above) and Firefox. O12 ran Safari 27 by hand behind the warning for IndexedDB and `isSecureContext`, but not Web Crypto's X25519, non-extractability or Web Locks.
+- Stock Firefox (Playwright's build was run, above). Safari itself was run on 9 December 2026 by the reviewer against the bench hub: it linked, and a single tab loaded afresh opened a new session. O12 ran Safari 27 by hand behind the warning for IndexedDB and `isSecureContext`, but not Web Crypto's X25519, non-extractability or Web Locks.
 - A week's survival of the key (section 11 asks for it ‡): only a reload and a browser restart were run.
 - A real hub's certificate and address on the home network: the page used 127.0.0.1 for both.
 - Bun's own Web Crypto also makes non-extractable X25519 keys and refuses low-order keys the same way, so the app's unit tests run the same key code under `bun test` as the browser does.
