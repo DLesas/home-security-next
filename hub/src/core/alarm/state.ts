@@ -5,6 +5,7 @@
  * data in `timers` (section 2, "Timers"), kept equal to what the countdowns and the alarm imply by
  * `withTimers` after every message the handler changes the slice for.
  */
+import { type Message, MessageType } from "@hsn/protocol";
 import { type BootId, bootId, type DeviceId, type Seq } from "../model/ids.ts";
 import type { AlarmTriggerKind, ArmState } from "../model/rows.ts";
 import { type Mono, mono } from "../model/time.ts";
@@ -12,6 +13,17 @@ import type { TimerOf } from "../model/timers.ts";
 
 /** ESP-IDF's reset reason for a power-on (`ESP_RST_POWERON`), as Started carries it (§6). */
 export const RESET_CAUSE_POWER_ON = 1;
+
+/**
+ * A Started after which the sensor's door change count is not comparable (hub-design.md section
+ * 7): it holds no settings, or it lost its power, and with them its count.
+ */
+export function coldStarted(message: Message): boolean {
+  return (
+    message.type === MessageType.Started &&
+    (message.settingsVersion === 0 || message.resetCause === RESET_CAUSE_POWER_ON)
+  );
+}
 
 /** The door status used for comparisons with the sensor's next report (section 8). */
 export interface DoorReport {

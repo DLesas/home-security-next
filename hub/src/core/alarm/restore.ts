@@ -57,12 +57,21 @@ function reexpress(
   return mark?.boot === boot ? mono(bootAt + (saved - mark.lastSeenMono)) : undefined;
 }
 
-/** The door state a saved reading shows: the latest status body, raw (section 6, `reading`). */
+/**
+ * The door state a saved reading shows: the latest status body, raw (section 6, `reading`). One
+ * with settings version 0 gives no count to compare (section 7): the sensor held no settings, or
+ * intake marked it so at a cold Started, and the next status sets the count, as it would have
+ * without the restart.
+ */
 function savedDoor(reading: Uint8Array | null): DoorReport | undefined {
   if (reading === null) return undefined;
   const decoded = decodeMessage(new Uint8Array([MessageType.Heartbeat, ...reading]));
   if (!decoded.ok || decoded.value.type !== MessageType.Heartbeat) return undefined;
-  return { open: decoded.value.flags.doorOpen, changeCount: decoded.value.doorChangeCount };
+  const { flags, settingsVersion, doorChangeCount } = decoded.value;
+  return {
+    open: flags.doorOpen,
+    changeCount: settingsVersion === 0 ? undefined : doorChangeCount,
+  };
 }
 
 function restoredSensors(

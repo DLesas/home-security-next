@@ -61,6 +61,20 @@ function missedNotices(b: Bench) {
     );
 }
 
+/**
+ * The same sensor on a hub started again from what `b` committed, with nothing staged: a clean
+ * stop commits what is staged first, so this is the harder case, a power cut.
+ */
+function restartedFromCommits(b: Bench): Bench {
+  const base = sensorSnapshot(b.sensors, 5, {
+    configs: [...b.world.state.sensors.sensors.values()].map((entry) => entry.config),
+  });
+  const restarted = new Bench(b.sensors, { stand: standIns({ alarm: MODULES.alarm.handle }) });
+  restarted.world.setWall(b.world.now.wall + 2_000, true);
+  restarted.boot(snapshotFrom(base, b.world.writer.commits), 2);
+  return restarted;
+}
+
 /** Reads the decision's raw timestamp slots without using the production decoder. */
 function recordedBounds(b: Bench): readonly [bigint, bigint] {
   const detail = b.decisions("door_changes_missed").at(-1)?.detail;
@@ -257,6 +271,76 @@ describe("missed door changes", () => {
 
     expect(recordedBounds(restarted)).toEqual([BigInt(from), BigInt(from + 38_000)]);
     expect(missedNotices(restarted)).toHaveLength(1);
+  });
+
+  test.each([
+    ["a power-on Started", POWER_ON],
+    ["a power-on Started that already holds settings", { ...POWER_ON, settingsVersion: 1 }],
+    ["a Started with no settings", { ...POWER_ON, resetCause: 3 }],
+  ] as const)(
+    "a hub restart after %s still waits for the next status to set the count",
+    (_name, started) => {
+      const b = closedSensor(ArmState.Armed, 156);
+      b.hear(b.seal(0, started, 1024), mono(20 * SECOND), 5);
+      const restarted = restartedFromCommits(b);
+      report(restarted, MessageType.Heartbeat, 0, 1025, 40 * SECOND);
+      report(restarted, MessageType.DoorChanged, 1, 1026, 60 * SECOND);
+
+      expect(restarted.decisions("door_changes_missed")).toHaveLength(0);
+      expect(restarted.decisions("door_state_unexpected")).toHaveLength(0);
+      expect(missedNotices(restarted)).toHaveLength(0);
+
+      // The count set by that status is compared again: a gap after it is still found.
+      report(restarted, MessageType.DoorChanged, 4, 1027, 80 * SECOND);
+      expect(restarted.decisions("door_changes_missed").map((row) => row.value)).toEqual([2]);
+    },
+  );
+
+  test("a hub restart after a cold Started still compares the door state it last heard", () => {
+    const b = closedSensor(ArmState.Armed, 156);
+    b.hear(b.seal(0, POWER_ON, 1024), mono(20 * SECOND), 5);
+    const restarted = restartedFromCommits(b);
+    report(restarted, MessageType.Heartbeat, 0, 1025, 40 * SECOND, {
+      flags: flags({ doorOpen: true }),
+    });
+
+    expect(restarted.decisions("door_state_unexpected")).toHaveLength(1);
+    expect(restarted.decisions("door_changes_missed")).toHaveLength(0);
+  });
+
+  test("the status that sets the count after a cold Started survives a power cut", () => {
+    const b = closedSensor(ArmState.Armed, 156);
+    b.hear(b.seal(0, POWER_ON, 1024), mono(20 * SECOND), 5);
+    report(b, MessageType.Heartbeat, 0, 1025, 40 * SECOND);
+    // Only the first such status is written at once; the next is routine again.
+    report(b, MessageType.Heartbeat, 0, 1026, 60 * SECOND);
+    expect(b.world.writer.staged.length).toBeGreaterThan(0);
+    const restarted = restartedFromCommits(b);
+    report(restarted, MessageType.DoorChanged, 3, 1027, 80 * SECOND);
+
+    expect(restarted.decisions("door_changes_missed").map((row) => row.value)).toEqual([2]);
+  });
+
+  test("a status with no settings after a cold Started is not written at once", () => {
+    const b = closedSensor(ArmState.Armed, 156);
+    b.hear(b.seal(0, POWER_ON, 1024), mono(20 * SECOND), 5);
+    const commits = b.world.writer.commits.length;
+    report(b, MessageType.Heartbeat, 0, 1025, 40 * SECOND, { settingsVersion: 0 });
+
+    expect(b.world.writer.commits).toHaveLength(commits);
+  });
+
+  test("a hub restart after a Started that kept the sensor's memory keeps comparing counts", () => {
+    const b = closedSensor(ArmState.Armed, 156);
+    b.hear(
+      b.seal(0, { ...POWER_ON, resetCause: 3, settingsVersion: 1 }, 1024),
+      mono(20 * SECOND),
+      5,
+    );
+    const restarted = restartedFromCommits(b);
+    report(restarted, MessageType.DoorChanged, 159, 1025, 40 * SECOND);
+
+    expect(restarted.decisions("door_changes_missed").map((row) => row.value)).toEqual([2]);
   });
 
   test("critical missed-door notices for one sensor are limited to one per ten minutes", () => {

@@ -5,7 +5,10 @@
  * and either counts a rejection by source and reason (`rejected`, which audit counts per minute,
  * HB15) or emits `accepted` with the packet's `rx` record, its window and reading, and for a log
  * entries packet a `device_log` row per entry. Door, cover, button and Started reports, update
- * queries and statuses are written now; routine packets are not (section 5).
+ * queries and statuses are written now; routine packets are not (section 5), except a sensor's
+ * first status with settings after a cold Started, which sets its door change count again
+ * (section 7). A cold Started leaves the sensor's reading saying settings version 0, so that a
+ * restart before that status does not compare the count with the one from before.
  *
  * After a restore (D141, m3-updates-design section 7) a packet under a key the hub held at the
  * backup is recorded, its `rx` row flagged `oldKey`, and emitted as `oldKeyPacket`, never as
@@ -21,7 +24,9 @@ import {
   type Message,
   MessageType,
   type MessageOf,
+  Role,
 } from "@hsn/protocol";
+import { coldStarted } from "../alarm/view.ts";
 import type { CoreFault } from "../model/errors.ts";
 import type { Effect } from "../model/effects.ts";
 import { type DurableSnapshot, EMPTY_M3M4_SNAPSHOT } from "../model/events.ts";
@@ -309,6 +314,43 @@ function isStatus(message: Message): boolean {
   );
 }
 
+/** A status body's settings version, its first byte (§6). */
+const SETTINGS_VERSION_OFFSET = 0;
+
+/**
+ * The reading a packet leaves: a status's body; after a sensor's cold Started, the last status
+ * with its settings version 0, as the sensor now holds, so that its count is not compared again
+ * after a restart before the next status sets it (hub-design.md section 7); else as it was.
+ */
+function readingAfter(known: KnownDevice, message: Message, body: Uint8Array): Uint8Array | null {
+  if (isStatus(message)) return body;
+  if (known.role !== Role.Sensor || known.reading === null || !coldStarted(message))
+    return known.reading;
+  const marked = known.reading.slice();
+  marked[SETTINGS_VERSION_OFFSET] = 0;
+  return marked;
+}
+
+/**
+ * Whether this newest status sets a sensor's count again after a cold Started: the saved reading
+ * says settings version 0 and this status does not. It is written now, so that a power cut cannot
+ * take the new count back to the one before the cold Started (hub-design.md section 7).
+ */
+function setsCountAgain(
+  known: KnownDevice,
+  message: Message,
+  body: Uint8Array,
+  newest: boolean,
+): boolean {
+  return (
+    newest &&
+    known.role === Role.Sensor &&
+    isStatus(message) &&
+    body[SETTINGS_VERSION_OFFSET] !== 0 &&
+    known.reading?.[SETTINGS_VERSION_OFFSET] === 0
+  );
+}
+
 /** Applies an accepted packet: window, readings when newest, its records and messages. */
 function onAccepted(
   slice: IntakeSlice,
@@ -321,15 +363,16 @@ function onAccepted(
   const { message, counter, newest, switched } = verdict;
   return orFault(ctx, safeEncodeMessage(message)).andThen((plaintext) =>
     ctx.records.take().andThen((seq) => {
-      // The switch to a new key is written now, with its cleared window (D141).
-      const durability = switched ? "now" : durabilityOf(message);
-      const ended = endedAt(ctx, arrival);
       const body = plaintext.slice(1);
+      // The switch to a new key is written now, with its cleared window (D141).
+      const durability =
+        switched || setsCountAgain(known, message, body, newest) ? "now" : durabilityOf(message);
+      const ended = endedAt(ctx, arrival);
       const lora = arrival.path === "lora" ? arrival : undefined;
       // Readings follow the newest packet only (section 8).
       const readings: Partial<KnownDevice> = newest
         ? {
-            reading: isStatus(message) ? body : known.reading,
+            reading: readingAfter(known, message, body),
             heardAt: ctx.now.mono,
             heardMs: ctx.now.wall,
             heardTrusted: ctx.now.wallTrusted,
