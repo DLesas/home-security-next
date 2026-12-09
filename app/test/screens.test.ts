@@ -372,6 +372,33 @@ describe("the device list", () => {
     expect(text).toContain("Sensor Paired Battery 64% Signal -80 dBm 19 °C Firmware 1.2.0");
     expect(text).toContain("Not heard yet");
   });
+
+  test("the device's page says an offline gateway has a problem, as its row does", async () => {
+    const gateway: DeviceObjectV2 = { ...device(1, "gateway-1", "gateway"), update: null };
+    const queries = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    queries.setQueryData(["device.show", JSON.stringify({ device: 1 }), 0, 0], {
+      ok: true,
+      body: { device: gateway },
+      repeat: false,
+    });
+    const page = createElement(
+      QueryClientProvider,
+      { client: queries },
+      createElement(DeviceDetail, { id: 1 }),
+    );
+    const status = (offline: boolean) => ({
+      1: { id: 1, session: false, offline, lastStatusMs: null },
+    });
+    const offline = textOf(
+      await renderWith(page, { devices: { 1: gateway }, gateways: status(true) }),
+    );
+    expect(offline).toContain("gateway-1 Offline Gateway Paired");
+    expect(offline).not.toContain("No problems");
+    const online = textOf(
+      await renderWith(page, { devices: { 1: gateway }, gateways: status(false) }),
+    );
+    expect(online).toContain("gateway-1 No problems Gateway Paired");
+  });
 });
 
 describe("news and the settings index", () => {

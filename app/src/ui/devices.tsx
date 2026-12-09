@@ -89,7 +89,7 @@ export function DeviceItemFacts({
       : (devices[device.heardBy]?.name ?? t("common.deviceNumber", { id: device.heardBy }));
   return (
     <View className="gap-3">
-      <Body>{stateWords(t, i18n.language, device, wifiNotJoined)}</Body>
+      <Body>{stateWords(t, i18n.language, device, wifiNotJoined, gateway?.offline)}</Body>
       <Facts
         items={[
           ...facts,
