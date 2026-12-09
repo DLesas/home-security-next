@@ -7,12 +7,15 @@
  * key a board was given is in the database, and the hub never forgets a key a board holds (PR2).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { toHex, type PairingData } from "@hsn/protocol";
+import { toHex, type PairingData, ResumeStep } from "@hsn/protocol";
+import { formatResult } from "../../../cli/format.ts";
 import type { ControlCommand, ControlReply } from "../../../src/core/model/control.ts";
 import type { Effect } from "../../../src/core/model/effects.ts";
 import { requestId, connId } from "../../../src/core/model/ids.ts";
 import { DeviceState, MoveStage } from "../../../src/core/model/rows.ts";
 import type { StoreOp } from "../../../src/core/model/store.ts";
+import { ScriptedSiren } from "../../world/scripted-siren.ts";
+import { VectorCipher } from "../../world/vector-cipher.ts";
 import { World } from "../../world/world.ts";
 import { ScriptedBoard } from "../../unit/setup/support/board.ts";
 import { setupCore } from "../../unit/setup/support/core.ts";
@@ -21,6 +24,8 @@ import {
   CHIP_B,
   CommittedRows,
   deviceNamed,
+  HUB_IDENTITY,
+  identityFrame,
   OTHER_HUB_IDENTITY,
   Role,
   siteRow,
@@ -327,6 +332,54 @@ describe("Erase and a reset by the owner", () => {
     ]);
     expect(rows.keys.size).toBe(0);
   });
+});
+
+test("usb list forgets a removed board's paired Identity on the still-open USB port", () => {
+  const row = { ...unconfirmedSensor(), role: Role.Siren, name: "hall", chipId: CHIP_A };
+  const key = new Uint8Array(16).fill(41);
+  const world = new World({
+    cipher: new VectorCipher([{ device: row.id, address: row.address, key }]),
+  });
+  const counter = { deviceId: row.id, resumePoint: ResumeStep.Hub };
+  world.writer.stage(
+    [
+      {
+        kind: "write",
+        durability: "now",
+        op: { table: "send_counters", op: "upsert", row: counter },
+      },
+    ],
+    world.now.mono,
+  );
+  world.writer.flush(world.now.mono);
+  expect(world.boot(snapshot({ devices: [row], sendCounters: [counter] })).isOk()).toBe(true);
+  const usb = world.openLink("usb", PORT);
+  const identity = { role: row.role, chipId: row.chipId, development: true };
+  expect(world.deliver(usb, identityFrame({ ...identity, hubIdentity: HUB_IDENTITY })).isOk()).toBe(
+    true,
+  );
+  const siren = new ScriptedSiren({ address: row.address, key, wifiUp: true });
+  const wifi = world.openLink("network", "hall on Wi-Fi", siren.wifi);
+  expect(world.advanceByMs(100).isOk()).toBe(true);
+  expect(world.faults.map((fault) => fault.message)).toEqual([]);
+  expect(world.state.sirens.sirens.get(row.id)?.paths.sockets.has(wifi)).toBe(true);
+
+  /** The row as printed by `hsn usb list`. */
+  const listed = () => {
+    const reply = command(world, { kind: "usbList" });
+    if (reply?.ok !== true) return expect.unreachable("usb list refused");
+    return formatResult(reply.result).find((line) => line.startsWith(PORT));
+  };
+  expect(listed()).toContain("to this hub");
+  expect(code(command(world, { kind: "deviceRemove", name: row.name }))).toBe("ok");
+  expect(world.state.registry.devices.get(row.id)?.state).toBe(DeviceState.Removing);
+  expect(listed()).toContain("to this hub");
+  expect(world.state.registry.removals.get(row.id)?.links.has(wifi)).toBe(true);
+  world.closeLink(wifi);
+  expect(world.state.registry.devices.get(row.id)?.state).toBe(DeviceState.Removed);
+  expect(listed()).toContain("no Identity yet");
+  expect(world.deliver(usb, identityFrame(identity)).isOk()).toBe(true);
+  expect(listed()).toMatch(/\sno\s+development$/);
 });
 
 test("the scenario world saw keys and records, and no key reached a record or reply", () => {

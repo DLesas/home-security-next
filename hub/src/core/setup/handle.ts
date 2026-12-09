@@ -53,6 +53,7 @@ import {
   newNameProblem,
   nextDeviceId,
   roleName,
+  sameBytes,
 } from "../registry/view.ts";
 import {
   drawAddress,
@@ -126,6 +127,24 @@ function withBoard(slice: SetupSlice, board: UsbBoard): SetupSlice {
   const boards = new Map(slice.boards);
   boards.set(board.link, board);
   return withBoards(slice, boards);
+}
+
+/** Forgets a removed board's cached pairing claim until the board supplies a new Identity. */
+function forgetRemovedIdentity(slice: SetupSlice, ctx: Context, row: DeviceRow): SetupSlice {
+  const hub = hubSigning(ctx.view);
+  let boards: Map<LinkId, UsbBoard> | undefined;
+  for (const board of slice.boards.values()) {
+    const identity = board.identity;
+    if (
+      identity === undefined ||
+      !sameBytes(identity.chipId, row.chipId) ||
+      belonging(identity, hub?.identity) !== "ours"
+    )
+      continue;
+    boards ??= new Map(slice.boards);
+    boards.set(board.link, { ...board, identity: undefined });
+  }
+  return boards === undefined ? slice : withBoards(slice, boards);
 }
 
 function withRetryKey(
@@ -875,12 +894,14 @@ export const handleSetup: Handler<"setup"> = (slice, message, ctx) => {
       // A row left behind and added again is `deviceRemoved` just before its `deviceAdded`, still
       // left behind (`kept.ts`): the key drawn for it stays. A removal or reset retires the row
       // first, so its key goes.
-      if (deviceById(ctx.view, message.device)?.state === DeviceState.LeftBehind)
-        return done(ok(acc));
+      const row = deviceById(ctx.view, message.device);
+      if (row?.state === DeviceState.LeftBehind) return done(ok(acc));
+      const next =
+        row?.state === DeviceState.Removed ? forgetRemovedIdentity(slice, ctx, row) : slice;
       const pairings = new Map(slice.pairings);
       pairings.delete(message.device);
       return done(
-        ok({ slice: { ...withRetryKey(slice, message.device, undefined), pairings }, out: [] }),
+        ok({ slice: { ...withRetryKey(next, message.device, undefined), pairings }, out: [] }),
       );
     }
     case "v2OpRequest":
