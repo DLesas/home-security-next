@@ -214,7 +214,7 @@ describe("notifications", () => {
   test("critical ones not yet read: announced at once, in words", async () => {
     const n = {
       seq: 3,
-      atMs: 0,
+      atMs: Date.now(),
       clockOk: true,
       kind: "tamper_opened",
       category: "tamper" as const,
