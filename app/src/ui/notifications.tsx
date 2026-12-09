@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { askNoticePermission, noticePermission, showNotice, tone } from "../platform/alerts";
 import type { NoticePermission } from "../platform/alerts-types";
+import { selectCriticalNotices } from "../state/critical-notices";
 import { learnPrefs, markRead } from "../state/live";
 import { deviceName, type Translate } from "../state/words";
 import { formatTime } from "./format";
@@ -315,7 +316,7 @@ export function NotificationsScreen() {
   );
 }
 
-/** The critical notifications not yet read, over every screen, said at once; the browser's notice for new ones (and a phone's vibration). */
+/** Summarizes recent unread critical notifications and alerts the person to new ones. */
 export function CriticalNotices() {
   const { t } = useTranslation();
   const hub = useHub();
@@ -323,6 +324,23 @@ export function CriticalNotices() {
   const devices = useLive((s) => s.devices);
   const read = useAction("notifications.read");
   const critical = useMemo(() => all.filter((n) => n.critical && !n.read), [all]);
+  const [now, setNow] = useState(Date.now);
+  const band = useMemo(() => selectCriticalNotices(all, now), [all, now]);
+  const { nextChangeAtMs } = band;
+  useEffect(() => {
+    if (!Number.isFinite(nextChangeAtMs)) return;
+    // Refresh on the next change even when no notification or read arrives.
+    const delay = Math.min(nextChangeAtMs - Date.now(), 2 ** 31 - 1);
+    const timer = setTimeout(
+      () => {
+        setNow(Date.now());
+      },
+      Math.max(0, delay),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [nextChangeAtMs, now]);
   const told = useRef(new Set<number>());
   useEffect(() => {
     const fresh = critical.filter((n) => !told.current.has(n.seq));
@@ -337,23 +355,33 @@ export function CriticalNotices() {
         String(n.seq),
       );
   }, [critical, devices, t]);
-  if (critical.length === 0) return null;
+  if (band.lines.length === 0) return null;
   return (
     <Notice kind="danger" live="assertive" testID="critical-notices">
       <Heading level={2}>{t("notifications.criticalTitle")}</Heading>
-      {critical.map((n) => {
-        const words = notificationWords(t, { devices }, n);
+      {band.lines.map(({ newest, count }) => {
+        const what = notificationWords(t, { devices }, newest);
+        const words = count === 1 ? what : t("notifications.groupCount", { what, count });
         return (
-          <TextLink key={n.seq} label={words} {...notificationLink(t, { devices }, n, words)} />
+          <TextLink
+            key={newest.seq}
+            label={words}
+            {...notificationLink(t, { devices }, newest, words)}
+          />
         );
       })}
+      {band.more > 0 ? (
+        <TextLink href="/notifications" label={t("notifications.more", { count: band.more })} />
+      ) : null}
       <Actions>
         <Button
           kind="quiet"
           label={t("notifications.markRead")}
           busy={read.busy}
           onPress={() => {
-            const seqs = critical.map((n) => n.seq);
+            const { recent } = selectCriticalNotices(band.recent, Date.now());
+            const seqs = recent.map((n) => n.seq);
+            if (seqs.length === 0) return;
             void read.run({ seqs }).then((outcome) => {
               if (outcome.ok) hub.live.setState(markRead(hub.live.getState(), seqs), true);
             });

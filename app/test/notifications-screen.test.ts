@@ -1,6 +1,6 @@
-/** Missed openings on the notification list use the decision the hub lets this viewer read. */
+/** The critical band and the notifications list, including authorized missed-opening details. */
 import { testRouter } from "./support/render";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   type AppOpBody,
   type AppOpName,
@@ -33,6 +33,7 @@ const MISSED = {
 test.each([false, true])("pressing a notification opens its page (band: %j)", async (band) => {
   const notification = {
     ...MISSED,
+    atMs: Date.now(),
     kind: "hub_network_changed",
     category: "hub",
     device: null,
@@ -82,6 +83,79 @@ test.each([false, true])("pressing a notification opens its page (band: %j)", as
   } finally {
     await screenAct(() => Bun.sleep(5));
     await screen.close();
+  }
+});
+
+test("the critical band links the newest in each group and marks all recent groups read", async () => {
+  const now = Date.now();
+  const base = { ...MISSED, atMs: now - 1_000, device: null };
+  const notifications = [
+    { ...base, seq: 41, kind: "restored", category: "hub" },
+    { ...base, seq: 47, kind: "hub_network_changed", category: "hub", atMs: now - 1 },
+    { ...base, seq: 46, kind: "alarm", category: "alarm", atMs: now - 2 },
+    { ...base, seq: 45, kind: "countdown_started", category: "countdown", atMs: now - 3 },
+    { ...base, seq: 44, kind: "tamper_opened", category: "tamper", atMs: now - 4 },
+    { ...base, seq: 43, kind: "jamming_started", category: "jamming", atMs: now - 5 },
+    { ...base, seq: 42, kind: "tamper_opened", category: "tamper" },
+    { ...base, seq: 40, kind: "alarm", category: "alarm", atMs: now - 25 * 60 * 60_000 },
+  ] satisfies readonly NotificationObject[];
+  const world = await screenWorld({ notifications });
+  const reads: unknown[] = [];
+  const client = {
+    ...world.client,
+    /** Records the band’s read request and accepts it. */
+    request<N extends AppOpName>(op: N, body: AppOpBody<N>): Promise<RequestOutcome<N>> {
+      if (op !== "notifications.read") return Promise.resolve({ ok: false, local: "offline" });
+      reads.push(body);
+      return Promise.resolve({ ok: true, repeat: false, body: {} } as RequestOutcome<N>);
+    },
+  };
+  const screen = clientScreen();
+  testRouter.push.mockClear();
+  try {
+    await screen.render(world.wrap(createElement(CriticalNotices), client));
+    expect(textOf(screen.html())).toContain("The hub itself (2 times) Alarm Countdown and 2 more");
+    expect(await screen.press("The hub itself (2 times) — Open This home", "link")).toBe(true);
+    expect(await screen.pressLink("/notifications")).toBe(true);
+    expect(testRouter.push.mock.calls).toEqual([["/site"], ["/notifications"]]);
+    expect(reads).toEqual([]);
+    expect(await screen.press("Mark as read")).toBe(true);
+    expect(reads).toEqual([{ seqs: [47, 46, 45, 44, 43, 42, 41] }]);
+    expect(textOf(screen.html())).not.toContain("Needs attention now");
+    expect(
+      client.live
+        .getState()
+        .notifications.filter((n) => !n.read)
+        .map((n) => n.seq),
+    ).toEqual([40]);
+  } finally {
+    await screen.close();
+  }
+});
+
+test("the mounted critical band expires without marking the notice read", async () => {
+  const now = Date.now();
+  const remainingMs = 60_000;
+  const notifications = [{ ...MISSED, atMs: now - 86_400_000 + remainingMs }];
+  const world = await screenWorld({ notifications });
+  const screen = clientScreen();
+  const clock = spyOn(Date, "now").mockReturnValue(now);
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    await screen.render(world.wrap(createElement(CriticalNotices)));
+    expect(textOf(screen.html())).toContain("Needs attention now");
+    const expiry = timers.mock.calls.find(([, delay]) => delay === remainingMs + 1)?.[0];
+    expect(expiry).toBeDefined();
+    clock.mockReturnValue(now + remainingMs + 1);
+    await screenAct(() => {
+      expiry?.();
+    });
+    expect(textOf(screen.html())).not.toContain("Needs attention now");
+    expect(world.client.live.getState().notifications).toEqual(notifications);
+  } finally {
+    await screen.close();
+    timers.mockRestore();
+    clock.mockRestore();
   }
 });
 

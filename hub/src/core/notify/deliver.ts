@@ -5,10 +5,9 @@
  * - A client gets a notification when its person is a recipient (the console: every one ‡), it
  *   is not the client the notification is about (a new client is told to the other clients of its
  *   person), and its category is on for that client or cannot be turned off (D69, D75, AP9a).
- * - One delivered more than 60 s ‡ after it was raised is `delayed` (D102's rule, for sessions);
- *   a late one (`LATE_DECISIONS`), more than 60 s ‡ after its event happened. `notifications.list`
- *   gives what the notification's own row says: whether it was raised more than 60 s ‡ after its
- *   event (`delayedWhenRaised`), so a list read later does not call every old one late.
+ * - Live delivery measures `delayed` (D102) from when the event happened, or when the notification
+ *   was raised if it has no separate event time. Snapshots and `notifications.list` say whether it
+ *   was raised more than 60 s ‡ after its event (`delayedWhenRaised`).
  * - Version 2's `happenedAtMs` (D102) is when a late one's event happened, and null for one raised
  *   as it happened (`happenedAtMsOf`). Version 1's object never carries it: `app` adds it on a
  *   version 2 session only.
@@ -86,7 +85,7 @@ export function isDelayed(rules: HubRules, raised: Raised, wallMs: number): bool
 
 /**
  * Whether the notification's own row says it was late: raised more than 60 s ‡ after its event
- * happened (D102). What `notifications.list` reports, whenever it is asked.
+ * happened (D102). What the snapshot and `notifications.list` report.
  */
 export function delayedWhenRaised(rules: HubRules, raised: Raised): boolean {
   return isDelayed(rules, raised, raised.row.atMs);

@@ -27,6 +27,7 @@ import {
 } from "../../../src/core/model/rows.ts";
 import { bootId, deviceId, type DeviceId, linkId, seq } from "../../../src/core/model/ids.ts";
 import { EMPTY_M3M4_SNAPSHOT } from "../../../src/core/model/events.ts";
+import { eventAtDetail } from "../../../src/core/model/decisions.ts";
 import type { DeviceEntry } from "../../../src/core/firmware/state.ts";
 import type { Internal } from "../../../src/core/model/messages.ts";
 import { MODULES } from "../../../src/core/step.ts";
@@ -117,6 +118,54 @@ function withUpdate(
 }
 
 describe("hub.info and the snapshot in version 2", () => {
+  test("a snapshot ten minutes later labels only the notification raised late", () => {
+    const onTime = {
+      kind: "auditRecord",
+      durability: "now",
+      record: {
+        kind: "decision",
+        row: {
+          seq: seq(2 ** 32 + 77),
+          atMs: WALL_AT_START + 1_000,
+          clockOk: true,
+          kind: "countdown_started",
+          deviceId: FRONT,
+          causeSeq: null,
+          value: null,
+          detail: null,
+        },
+      },
+    } as const satisfies Internal;
+    const late = {
+      ...onTime,
+      record: {
+        ...onTime.record,
+        row: {
+          ...onTime.record.row,
+          seq: seq(2 ** 32 + 78),
+          kind: "alarm",
+          detail: eventAtDetail(onTime.record.row.atMs - 60_001),
+        },
+      },
+    } as const satisfies Internal;
+    const hub = new PhoneHub(
+      new Disk(),
+      testModules({ notify: MODULES.notify, upkeep: emitter("upkeep", [onTime, late]) }),
+    ).boot();
+    hub.input({ kind: "tick" });
+    hub.advance(10 * 60_000);
+    const conn = hub.connect(ANNA_PHONE, 2);
+    const request = hub.request(conn, ANNA_PHONE, { op: "snapshot", body: {} });
+    const snapshot = snapshotObjectV2.parse(okBody(replyTo(request.effects, conn)));
+    const notices = snapshot.notifications.filter(
+      (n) => n.cause === onTime.record.row.seq || n.cause === late.record.row.seq,
+    );
+    expect(notices.map(({ kind, delayed }) => [kind, delayed])).toEqual([
+      ["countdown_started", false],
+      ["alarm", true],
+    ]);
+  });
+
   test("hub.info: version 1's, with the addresses apps are given, the apps' port and the relay", () => {
     const hub = new PhoneHub().boot();
     hub.input({
