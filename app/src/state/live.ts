@@ -239,6 +239,9 @@ export function markRead(state: LiveState, seqs: readonly number[]): LiveState {
     notifications: state.notifications.map((n) =>
       seqs.includes(n.seq) ? { ...n, read: true } : n,
     ),
+    // The notifications list is cached until this counter moves: without it, a row read by
+    // following its link still says "Not read" when the person comes back to the list.
+    stale: { ...state.stale, notifications: state.stale.notifications + 1 },
   };
 }
 
